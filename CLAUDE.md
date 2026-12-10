@@ -39,9 +39,35 @@ table-aware section chunking with company/year/section tags; LangGraph agent (ro
 numeric self-check, abstention); FastAPI service in Docker Compose; an evaluation script that runs every
 pipeline version.
 
-**Out of scope (v1):** access control, XBRL routing (stretch goal), a polished UI (Swagger docs are enough).
+**Out of scope (v1):** access control (decide later), XBRL routing (stretch goal), hosting (decide later).
 
 **Assumptions:** 12 to 15 hours a week, paid LLM API access, a laptop with no GPU.
+
+## Tech stack
+
+| Part | Choice | Notes |
+|---|---|---|
+| Python environment | Miniconda (Python 3.11) | |
+| PDF parsing | PyMuPDF (text, page by page); Docling (tables) | |
+| Vector database | Qdrant, run in Docker | Stores dense + sparse vectors and chunk metadata (company, period, section, page) |
+| Embeddings | BAAI bge-m3 via LangChain `HuggingFaceEmbeddings` | Local and free; runs on CPU, so embed once and cache |
+| Keyword search | BM25 (or Qdrant sparse vectors) | Fused with dense results using Reciprocal Rank Fusion (RRF) |
+| Reranker | BAAI bge-reranker-v2-m3 via LangChain `CrossEncoderReranker` | Local and free; slow on CPU, so rerank only the top 30-50 candidates |
+| LLM | Claude (Anthropic) **and** OpenAI GPT, switchable by config | Via `langchain-anthropic` / `langchain-openai`; pin exact model IDs in each eval config and compare both |
+| Agent orchestration | LangGraph | Router, multi-part question splitting, Python calculation tool, numeric self-check, abstention |
+| Evaluation | Own eval script + RAGAS (faithfulness) | Runs one config per ablation row on the FinanceBench split |
+| Backend | FastAPI | `/ask` endpoint |
+| Frontend | React + Tailwind CSS | Ask page with page citations; Eval Results page |
+| Local run | Docker Compose (API + Qdrant) | |
+| Version control | Git + GitHub | |
+| Hosting | To be decided | |
+| Access control (RBAC) | To be decided | Build the normal (non-RBAC) version first |
+
+**How LangChain is used:** only as wrappers for the LLM, embeddings and reranker. Chunking, hybrid fusion,
+metadata filters and evaluation are our own code, so each ablation row is a config change and every step is
+easy to inspect and debug. Not used: Haystack, LlamaIndex, Redis.
+
+**Accounts / API keys:** Anthropic and OpenAI (LLM). Embeddings and reranker are local, so they need no key.
 
 ## Dataset: FinanceBench
 
@@ -51,64 +77,23 @@ pipeline version.
 - Full benchmark: 10,231 questions about publicly traded companies. **We use the open-source sample: 150 questions.**
 - The upstream README does not state a license; check before redistributing PDFs. PDFs are **git-ignored** here.
 
-### Files (upstream `data/` and `pdfs/`)
+### Verified data facts (checked against the real files)
 
-| File | Contents |
-|---|---|
-| `data/financebench_open_source.jsonl` | The 150 questions, answers and evidence |
-| `data/financebench_document_information.jsonl` | One row per filing: metadata and source link |
-| `pdfs/{doc_name}.pdf` | Source filings |
+- 150 questions, exactly 50 per `question_type` (`metrics-generated`, `domain-relevant`, `novel-generated`).
+- The questions use **84 of the 361 filings** (about 166 MB of PDFs); 35 questions have more than one evidence item.
+- Evidence items use the key `doc_name` (not `evidence_doc_name`). Document metadata has `gics_sector`;
+  `doc_type` values are lowercase: `10k`, `10q`, `8k`, `Earnings`, `10k_annualreport`. `doc_period` is the year
+  only; the quarter appears only in the doc name.
+- **`evidence_page_num` is zero-based and matches PyMuPDF page indices.** Verified: 189 of 189 evidence items match
+  their stated page best (`scripts.check_evidence_pages`); 11 match only weakly because they sit on tables, where
+  PyMuPDF text order is scrambled.
+- Doc-name variants the parser handles: `JOHNSON_JOHNSON_2016_10K`, `BESTBUY_2024Q2_10Q`, `PG_2023_annualreport`,
+  `AMCOR_2022_8K_dated-2022-04-26`, `..._dated_2023-02-21`, `MCDONALDS_8K_dated-2023-01-06` (no period),
+  `PG_E_2023_EARNINGS-dated-2023-06-01`. Never "fix" upstream misspellings such as `ACTIVSIONBLIZZARD`: names are join keys.
+- Splits: `data/splits/tune_50.json` (17/17/16 by type) and `data/splits/test_100.json` (33/33/34), seed 42.
+  **Never tune prompts, thresholds or configs on the held-out 100.**
 
-### Question fields (`financebench_open_source.jsonl`)
-
-| Field | Type | Notes |
-|---|---|---|
-| `financebench_id` | int | Question id |
-| `question` | str | |
-| `answer` | str | Gold answer |
-| `justification` | str | Why the answer is correct |
-| `question_type` | str | `metrics-generated`, `domain-relevant`, `novel-generated` |
-| `question_reasoning` | str | Reasoning type needed |
-| `domain_question_num` | str | `dg01` to `dg25`, or `None` |
-| `dataset_subset_label` | str | `OPEN_SOURCE` |
-| `company` | str | |
-| `doc_name` | str | Joins to the document file and the PDF name |
-| `evidence` | list | Items with `evidence_text`, `evidence_doc_name`, `evidence_page_num`, `evidence_text_full_page` |
-
-**`evidence_page_num` is zero-indexed.** Add 1 for display; compare against PyMuPDF page indices (also zero-based) without adjusting.
-
-### Document fields (`financebench_document_information.jsonl`)
-
-`doc_name`, `company`, `doc_type` (`10K`, `10Q`, `8K`, `EARNINGS`, `10K_ANNUAL`), `doc_period` (int),
-`doc_link`, and a GICS sector field spelled `comany_sector_gics` upstream (sic).
-
-### Doc-name pattern
-
-`{COMPANY}_{PERIOD}_{TYPE}`, e.g. `3M_2015_10K`, `BESTBUY_2024Q2_10Q`, `AMCOR_2023Q4_EARNINGS`.
-Exceptions to handle in the parser:
-- Some 8-Ks carry a date suffix: `AMCOR_2022_8K_dated-2022-04-26` (and some without the `dated-` prefix).
-- Upstream misspellings exist (e.g. `ACTIVSIONBLIZZARD`); never "fix" names, since they are join keys.
-Prefer `financebench_document_information.jsonl` for metadata and use the name pattern only as a fallback.
-
-### Splits
-
-- **50 questions for tuning**, **100 held out** for final scores only. Use a fixed random seed and commit the
-  split files under `data/splits/`.
-- Never tune prompts, thresholds or configs on the held-out 100, or the reported numbers are inflated.
-
-## Planned stack
-
-| Part | Choice | Local alternative |
-|---|---|---|
-| PDF parsing | PyMuPDF; Docling for tables | same |
-| Vector store | Qdrant (dense + sparse) | same |
-| Embeddings | Hugging Face `BAAI/bge-m3` via sentence-transformers, run locally on CPU (decided: no OpenAI embeddings) | `BAAI/bge-small-en-v1.5` for fast debugging only |
-| Reranker | Cohere Rerank | BAAI bge-reranker-v2-m3 |
-| LLM | GPT-4o-mini or Claude Haiku class | Llama 3.1 8B via Ollama |
-| Orchestration | LangGraph | same |
-| Serving | FastAPI + Docker Compose | same |
-
-### Embedding notes
+## Embedding notes
 
 - Size chunks with the embedding model's own tokenizer (`AutoTokenizer` for `BAAI/bge-m3`), not tiktoken.
   tiktoken is still used to count LLM tokens for cost.
@@ -118,65 +103,44 @@ Prefer `financebench_document_information.jsonl` for metadata and use the name p
 - Embedding the corpus on CPU takes a long time: embed once, cache to disk, and never re-embed unchanged chunks.
 - Queries and passages use the same model; bge-m3 needs no query instruction prefix.
 
-## Repository layout (target)
+## Repository layout
 
 ```
-data/            FinanceBench questions and splits (PDFs git-ignored)
-src/
-  ingest/        PDF parsing, chunking, metadata, contextual prefixes
-  retrieval/     dense, BM25, RRF fusion, reranker, metadata filters
-  agent/         LangGraph graph: router, tools, self-check
-  api/           FastAPI app (/ask)
-eval/
-  run_eval.py    runs one pipeline config on a split
-  configs/       one YAML per ablation row
-  results/       scores and failure logs per run
-docker-compose.yml   API + Qdrant
+backend/
+  app/
+    config.py        paths and settings (.env)
+    dataset.py       load FinanceBench questions and document metadata
+    ingest/          metadata.py (doc names -> company/period/type), parse_pdf.py (page text); chunking, indexing next
+    retrieval/       dense, BM25, RRF fusion, reranker, metadata filters
+    llm/             Claude / OpenAI provider switch
+    agent/           LangGraph graph: router, tools, self-check
+    api/             FastAPI app (/ask)
+  eval/              run_eval.py, configs/ (one YAML per ablation row), results/
+  scripts/           download_data, make_splits, parse_pdfs, check_evidence_pages
+  tests/
+  environment.yml    conda env "ledgertrace"
+frontend/            React + Tailwind (Ask page, Eval Results page); not created yet
+data/
+  raw/               FinanceBench .jsonl files (git-ignored, downloaded)
+  pdfs/              filings (git-ignored, downloaded)
+  splits/            tune_50.json, test_100.json (committed)
+  processed/         pages/{doc_name}.jsonl, documents.jsonl (git-ignored, generated)
+docker-compose.yml   Qdrant (API added later)
 ```
 
-Keep ingestion, retrieval, agent and evaluation in separate modules: **each ablation row must be a config
-change, not a code rewrite.**
+Each ablation row must be a config change, not a code rewrite.
 
-### Chunk schema (every chunk)
+## Commands
 
-`doc_name`, `company`, `period`, `filing_type`, `section`, `page`, `chunk_type` (`text` | `table`),
-`access_groups: ["public"]`. The last field is unused in v1 but lets v2 add access control without re-indexing.
+Run from `backend/` with the conda env:
 
-Contextual prefix example: `[3M | 10-K | FY2018 | Item 8 | Cash flow statement]`.
-
-## Evaluation
-
-Metrics: answer accuracy (LLM judge vs. gold; numbers within 1% count as correct), page Recall@5, MRR,
-RAGAS faithfulness, abstention rate, p95 latency, cost per query.
-
-Ablation rows, all scored on the same 100 held-out questions:
-1. Dense only, fixed chunks (~800 tokens, 100 overlap)
-2. + BM25 with RRF
-3. + Reranker (top 30-50 candidates to top 5)
-4. + Metadata filters
-5. + Table-aware section chunks
-6. + Contextual prefixes
-7. + LangGraph router and self-check
-
-Also: hand-grade 30 answers and report judge agreement; keep a failure log of 5 wrong answers per version
-with the reason (wrong page, wrong year, misread table, arithmetic).
-
-## Week-by-week plan
-
-1. Data and eval set: load questions, split 50/100, parse PDFs page by page, extract metadata
-2. Baseline + eval harness: fixed chunks, dense retrieval, one command writes the first ablation row
-3. Hybrid search, reranker, metadata filters
-4. Docling table-aware section chunking, contextual prefixes
-5. LangGraph agent: router, parallel sub-queries, Python calc tool, numeric self-check, abstention
-6. FastAPI `/ask`, Docker Compose, final held-out run, README with ablation table and demo GIF
-
-Stretch: route numeric questions to the SEC XBRL API (data.sec.gov companyfacts).
-v2: access control with information barriers (leak test suite must report 0 leaks), XBRL routing, multi-year/multi-company comparisons.
-
-## Working rules
-
-- Never let the LLM do arithmetic; use the Python tool.
-- Every number in an answer must appear in a retrieved chunk, or the agent retries once and then abstains.
-- Cache embeddings and LLM answers per config to keep eval runs cheap.
-- Do not commit PDFs, API keys or `.env` files.
-- Get a step running end to end before polishing it.
+```
+conda env create -f environment.yml        # first time only
+conda activate ledgertrace
+python -m scripts.download_data            # FinanceBench files + the 84 needed PDFs
+python -m scripts.make_splits              # 50 tune / 100 held-out (already committed)
+python -m scripts.parse_pdfs               # page text -> data/processed/
+python -m scripts.check_evidence_pages     # verify evidence pages line up
+python -m pytest                           # tests (data tests skip if data is missing)
+docker compose up -d qdrant                # from repo root; dashboard at http://localhost:6333/dashboard
+```
