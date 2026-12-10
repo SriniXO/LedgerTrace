@@ -102,11 +102,21 @@ Prefer `financebench_document_information.jsonl` for metadata and use the name p
 |---|---|---|
 | PDF parsing | PyMuPDF; Docling for tables | same |
 | Vector store | Qdrant (dense + sparse) | same |
-| Embeddings | OpenAI text-embedding-3-small | BAAI bge-m3 |
+| Embeddings | Hugging Face `BAAI/bge-m3` via sentence-transformers, run locally on CPU (decided: no OpenAI embeddings) | `BAAI/bge-small-en-v1.5` for fast debugging only |
 | Reranker | Cohere Rerank | BAAI bge-reranker-v2-m3 |
 | LLM | GPT-4o-mini or Claude Haiku class | Llama 3.1 8B via Ollama |
 | Orchestration | LangGraph | same |
 | Serving | FastAPI + Docker Compose | same |
+
+### Embedding notes
+
+- Size chunks with the embedding model's own tokenizer (`AutoTokenizer` for `BAAI/bge-m3`), not tiktoken.
+  tiktoken is still used to count LLM tokens for cost.
+- bge-m3 accepts up to 8,192 tokens, so 800-token chunks fit. bge-small/base-en-v1.5 truncate at **512 tokens**:
+  if one of those is used, chunks must be at most ~500 tokens or their tail is silently dropped.
+- Normalize embeddings and use cosine distance in Qdrant (bge-m3 dense vectors are 1,024-dim).
+- Embedding the corpus on CPU takes a long time: embed once, cache to disk, and never re-embed unchanged chunks.
+- Queries and passages use the same model; bge-m3 needs no query instruction prefix.
 
 ## Repository layout (target)
 
