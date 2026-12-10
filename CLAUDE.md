@@ -39,9 +39,35 @@ table-aware section chunking with company/year/section tags; LangGraph agent (ro
 numeric self-check, abstention); FastAPI service in Docker Compose; an evaluation script that runs every
 pipeline version.
 
-**Out of scope (v1):** access control, XBRL routing (stretch goal), a polished UI (Swagger docs are enough).
+**Out of scope (v1):** access control (decide later), XBRL routing (stretch goal), hosting (decide later).
 
 **Assumptions:** 12 to 15 hours a week, paid LLM API access, a laptop with no GPU.
+
+## Tech stack
+
+| Part | Choice | Notes |
+|---|---|---|
+| Python environment | Miniconda (Python 3.11) | |
+| PDF parsing | PyMuPDF (text, page by page); Docling (tables) | |
+| Vector database | Qdrant, run in Docker | Stores dense + sparse vectors and chunk metadata (company, period, section, page) |
+| Embeddings | BAAI bge-m3 via LangChain `HuggingFaceEmbeddings` | Local and free; runs on CPU, so embed once and cache |
+| Keyword search | BM25 (or Qdrant sparse vectors) | Fused with dense results using Reciprocal Rank Fusion (RRF) |
+| Reranker | BAAI bge-reranker-v2-m3 via LangChain `CrossEncoderReranker` | Local and free; slow on CPU, so rerank only the top 30-50 candidates |
+| LLM | Claude (Anthropic) **and** OpenAI GPT, switchable by config | Via `langchain-anthropic` / `langchain-openai`; pin exact model IDs in each eval config and compare both |
+| Agent orchestration | LangGraph | Router, multi-part question splitting, Python calculation tool, numeric self-check, abstention |
+| Evaluation | Own eval script + RAGAS (faithfulness) | Runs one config per ablation row on the FinanceBench split |
+| Backend | FastAPI | `/ask` endpoint |
+| Frontend | React + Tailwind CSS | Ask page with page citations; Eval Results page |
+| Local run | Docker Compose (API + Qdrant) | |
+| Version control | Git + GitHub | |
+| Hosting | To be decided | |
+| Access control (RBAC) | To be decided | Build the normal (non-RBAC) version first |
+
+**How LangChain is used:** only as wrappers for the LLM, embeddings and reranker. Chunking, hybrid fusion,
+metadata filters and evaluation are our own code, so each ablation row is a config change and every step is
+easy to inspect and debug. Not used: Haystack, LlamaIndex, Redis.
+
+**Accounts / API keys:** Anthropic and OpenAI (LLM). Embeddings and reranker are local, so they need no key.
 
 ## Dataset: FinanceBench
 
