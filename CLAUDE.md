@@ -41,7 +41,7 @@ pipeline version.
 
 **Out of scope (v1):** access control (decide later), XBRL routing (stretch goal), hosting (decide later).
 
-**Assumptions:** 12 to 15 hours a week, paid LLM API access, a laptop with no GPU.
+**Assumptions:** 12 to 15 hours a week, a free Groq API key per team member, a laptop with no GPU.
 
 ## Tech stack
 
@@ -53,7 +53,7 @@ pipeline version.
 | Embeddings | BAAI bge-m3 via LangChain `HuggingFaceEmbeddings` | Local and free; runs on CPU, so embed once and cache |
 | Keyword search | BM25 (or Qdrant sparse vectors) | Fused with dense results using Reciprocal Rank Fusion (RRF) |
 | Reranker | BAAI bge-reranker-v2-m3 via LangChain `CrossEncoderReranker` | Local and free; slow on CPU, so rerank only the top 30-50 candidates |
-| LLM | Claude (Anthropic) **and** OpenAI GPT, switchable by config | Via `langchain-anthropic` / `langchain-openai`; pin exact model IDs in each eval config and compare both |
+| LLM | **Groq** (hosted open models, free tier), e.g. Llama 3.1 8B | Via `langchain-groq`; fast on a no-GPU laptop and $0. Pin the exact model ID in each eval config (check current IDs in the Groq console; Groq retires models). Temperature 0 |
 | Agent orchestration | LangGraph | Router, multi-part question splitting, Python calculation tool, numeric self-check, abstention |
 | Evaluation | Own eval script + RAGAS (faithfulness) | Runs one config per ablation row on the FinanceBench split |
 | Backend | FastAPI | `/ask` endpoint |
@@ -67,7 +67,17 @@ pipeline version.
 metadata filters and evaluation are our own code, so each ablation row is a config change and every step is
 easy to inspect and debug. Not used: Haystack, LlamaIndex, Redis.
 
-**Accounts / API keys:** Anthropic and OpenAI (LLM). Embeddings and reranker are local, so they need no key.
+**Accounts / API keys:** Groq only (LLM): **each team member creates their own free key** at console.groq.com
+and puts it in their own `.env` as `GROQ_API_KEY`. Never share or commit keys. Embeddings and reranker are local,
+so they need no key.
+
+**Groq free-tier limits:** RAG prompts are large (5 chunks of ~800 tokens), so the tokens-per-minute/day limits
+bind first. Therefore:
+- Cache every LLM call (keyed by model, prompt and settings) so reruns cost no tokens.
+- Retry with backoff on HTTP 429 (rate limit) in the LLM wrapper.
+- Tune retrieval rows on Recall@5 and MRR, which need no LLM calls; generate answers only when scoring accuracy.
+- Judge numeric questions by exact match within 1% instead of an LLM judge where possible.
+- Split long eval runs across team members (each on their own key) or across days.
 
 ## Dataset: FinanceBench
 
@@ -112,7 +122,7 @@ backend/
     dataset.py       load FinanceBench questions and document metadata
     ingest/          metadata.py (doc names -> company/period/type), parse_pdf.py (page text); chunking, indexing next
     retrieval/       dense, BM25, RRF fusion, reranker, metadata filters
-    llm/             Claude / OpenAI provider switch
+    llm/             Groq chat model wrapper (cache + rate-limit retries)
     agent/           LangGraph graph: router, tools, self-check
     api/             FastAPI app (/ask)
   eval/              run_eval.py, configs/ (one YAML per ablation row), results/
