@@ -14,5 +14,7 @@ dependencies:
       - python-dotenv>=1.0
       - pyyaml>=6.0
       - pandas>=2.2
+      # week 2: chunking (bge-m3 tokenizer; embeddings will add torch + sentence-transformers)
+      - transformers>=4.44
       # tests
       - pytest>=8.0
