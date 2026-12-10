@@ -55,7 +55,7 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - [x] A1.2 Write data source links (`SOURCES.md`, `sources.csv`)
 
 ### Phase 2: baseline retrieval
-- [ ] A2.1 Fixed-size chunking: ~800 tokens, 100 overlap, sized with the bge-m3 tokenizer (`ingest/chunk.py`)
+- [x] A2.1 Fixed-size chunking: ~800 tokens, 100 overlap, sized with the bge-m3 tokenizer (`ingest/chunk.py`)
 - [ ] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
 - [ ] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
 - [ ] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
@@ -84,6 +84,15 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - [ ] A6.3 Index build documented and reproducible in one command
 
 ### A notes
+
+**A2.1 finished (2026-12-10): fixed-size chunking**
+- Code: `backend/app/ingest/chunk.py` (chunker), `backend/scripts/chunk_docs.py` (run it: `python -m scripts.chunk_docs [--size 800] [--overlap 100] [--force]`), `backend/tests/test_chunk.py` (13 tests).
+- Output: `data/processed/chunks/fixed_800_100.jsonl` (git-ignored, ~49 MB, re-create with the script): 17,584 chunks from 84 filings; tokens per chunk mean 553, median 561, max 800.
+- **Chunks never cross a page break.** An average page is ~830 bge-m3 tokens, about one chunk, so page-crossing windows would make most chunks ambiguous between two pages. Page-bounded chunks give exact citations and a plain yes/no page-level Recall@5. A page of at most 800 tokens is one chunk; a longer page is split into equal windows with ~100 tokens overlap (5,636 pages split); empty pages are skipped.
+- All 168 evidence pages of the 150 questions have at least one chunk. 49 chunks are under 20 tokens (near-empty pages); kept.
+- Chunk record (for B): `chunk_id` (`{doc_name}::fixed_800_100::{n}`), `doc_name, company, period, year, quarter, filing_type, sector, section, page, chunk_type, chunker, n_tokens, text, access_groups`. `page` is one zero-based page (matches `evidence_page_num`); `section` is null until A4.2; `chunk_type` is `"text"`; `access_groups` is `[]` (unrestricted, RBAC undecided). Text is cut exactly from the page text, never rewritten.
+- Env: the bge-m3 tokenizer needs `transformers` (no torch yet). Still to add to `environment.yml` in its own commit.
+
 <!-- A: add notes and new tasks above this line in the right phase -->
 
 ---
