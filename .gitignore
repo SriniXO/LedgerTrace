@@ -1,0 +1,18 @@
+# Source filings (download from FinanceBench)
+pdfs/
+data/pdfs/
+*.pdf
+
+# Secrets
+.env
+.env.*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local stores and caches
+qdrant_storage/
+.cache/
