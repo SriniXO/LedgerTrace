@@ -86,6 +86,9 @@ bind first. Therefore:
   Question Answering*. 2023. arXiv:2311.11944
 - Full benchmark: 10,231 questions about publicly traded companies. **We use the open-source sample: 150 questions.**
 - The upstream README does not state a license; check before redistributing PDFs. PDFs are **git-ignored** here.
+- **Where every data file comes from:** `docs/SOURCES.md` (readable: folder-by-folder sources, verification
+  notes, and one row per filing with its FinanceBench PDF link and original company/SEC link) and
+  `data/sources.csv` (the same per-filing table, machine-readable). Check these first when asked about data origin.
 
 ### Verified data facts (checked against the real files)
 
@@ -135,6 +138,10 @@ data/
   pdfs/              filings (git-ignored, downloaded)
   splits/            tune_50.json, test_100.json (committed)
   processed/         pages/{doc_name}.jsonl, documents.jsonl (git-ignored, generated)
+  sources.csv        one row per filing: company, type, period, question count, FinanceBench + original URLs (committed)
+docs/
+  SOURCES.md         where every data file comes from, with verification notes and per-filing links
+  TODO.md
 docker-compose.yml   Qdrant (API added later)
 ```
 
