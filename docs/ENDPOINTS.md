@@ -1,0 +1,1 @@
+this contains info about backend endpoints
