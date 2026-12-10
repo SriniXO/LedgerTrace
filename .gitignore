@@ -6,6 +6,7 @@ data/pdfs/
 # Secrets
 .env
 .env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -16,3 +17,9 @@ venv/
 # Local stores and caches
 qdrant_storage/
 .cache/
+.pytest_cache/
+
+# Downloaded and generated data (re-create with backend/scripts); splits are committed
+data/raw/
+data/processed/
+*.part

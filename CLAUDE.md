@@ -76,3 +76,61 @@ easy to inspect and debug. Not used: Haystack, LlamaIndex, Redis.
   Question Answering*. 2023. arXiv:2311.11944
 - Full benchmark: 10,231 questions about publicly traded companies. **We use the open-source sample: 150 questions.**
 - The upstream README does not state a license; check before redistributing PDFs. PDFs are **git-ignored** here.
+
+### Verified data facts (checked against the real files)
+
+- 150 questions, exactly 50 per `question_type` (`metrics-generated`, `domain-relevant`, `novel-generated`).
+- The questions use **84 of the 361 filings** (about 166 MB of PDFs); 35 questions have more than one evidence item.
+- Evidence items use the key `doc_name` (not `evidence_doc_name`). Document metadata has `gics_sector`;
+  `doc_type` values are lowercase: `10k`, `10q`, `8k`, `Earnings`, `10k_annualreport`. `doc_period` is the year
+  only; the quarter appears only in the doc name.
+- **`evidence_page_num` is zero-based and matches PyMuPDF page indices.** Verified: 189 of 189 evidence items match
+  their stated page best (`scripts.check_evidence_pages`); 11 match only weakly because they sit on tables, where
+  PyMuPDF text order is scrambled.
+- Doc-name variants the parser handles: `JOHNSON_JOHNSON_2016_10K`, `BESTBUY_2024Q2_10Q`, `PG_2023_annualreport`,
+  `AMCOR_2022_8K_dated-2022-04-26`, `..._dated_2023-02-21`, `MCDONALDS_8K_dated-2023-01-06` (no period),
+  `PG_E_2023_EARNINGS-dated-2023-06-01`. Never "fix" upstream misspellings such as `ACTIVSIONBLIZZARD`: names are join keys.
+- Splits: `data/splits/tune_50.json` (17/17/16 by type) and `data/splits/test_100.json` (33/33/34), seed 42.
+  **Never tune prompts, thresholds or configs on the held-out 100.**
+
+## Repository layout
+
+```
+backend/
+  app/
+    config.py        paths and settings (.env)
+    dataset.py       load FinanceBench questions and document metadata
+    ingest/          metadata.py (doc names -> company/period/type), parse_pdf.py (page text); chunking, indexing next
+    retrieval/       dense, BM25, RRF fusion, reranker, metadata filters
+    llm/             Claude / OpenAI provider switch
+    agent/           LangGraph graph: router, tools, self-check
+    api/             FastAPI app (/ask)
+  eval/              run_eval.py, configs/ (one YAML per ablation row), results/
+  scripts/           download_data, make_splits, parse_pdfs, check_evidence_pages
+  tests/
+  environment.yml    conda env "ledgertrace"
+frontend/            React + Tailwind (Ask page, Eval Results page); not created yet
+data/
+  raw/               FinanceBench .jsonl files (git-ignored, downloaded)
+  pdfs/              filings (git-ignored, downloaded)
+  splits/            tune_50.json, test_100.json (committed)
+  processed/         pages/{doc_name}.jsonl, documents.jsonl (git-ignored, generated)
+docker-compose.yml   Qdrant (API added later)
+```
+
+Each ablation row must be a config change, not a code rewrite.
+
+## Commands
+
+Run from `backend/` with the conda env:
+
+```
+conda env create -f environment.yml        # first time only
+conda activate ledgertrace
+python -m scripts.download_data            # FinanceBench files + the 84 needed PDFs
+python -m scripts.make_splits              # 50 tune / 100 held-out (already committed)
+python -m scripts.parse_pdfs               # page text -> data/processed/
+python -m scripts.check_evidence_pages     # verify evidence pages line up
+python -m pytest                           # tests (data tests skip if data is missing)
+docker compose up -d qdrant                # from repo root; dashboard at http://localhost:6333/dashboard
+```

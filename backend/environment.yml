@@ -1,0 +1,18 @@
+# Conda environment for the backend.
+#   conda env create -f backend/environment.yml
+#   conda activate ledgertrace
+# Packages are added as each week's work needs them (retrieval, LLM, agent, API).
+name: ledgertrace
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      # week 1: data + parsing
+      - pymupdf>=1.24
+      - python-dotenv>=1.0
+      - pyyaml>=6.0
+      - pandas>=2.2
+      # tests
+      - pytest>=8.0
