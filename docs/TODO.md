@@ -57,7 +57,7 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 ### Phase 2: baseline retrieval
 - [x] A2.1 Fixed-size chunking: ~800 tokens, 100 overlap, sized with the bge-m3 tokenizer (`ingest/chunk.py`)
 - [x] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
-- [ ] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
+- [x] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
 - [ ] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
 - [ ] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
 
@@ -115,6 +115,18 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 | Comment `# week 2: chunking (bge-m3 tokenizer) + embeddings (bge-m3 via LangChain)` | Groups the week-2 packages | `75d65f5` |
 
 Nothing was removed or changed for the week-1 packages. Optional, in your own `.env` (not committed): `HF_HOME=<folder for model files>` if your C: drive is short on space; the bge-m3 download is ~2.3-4 GB.
+
+**A2.3 finished (2026-12-11): Qdrant collection + indexing**
+- Code: `backend/app/retrieval/index.py` (`get_client()`, `collection_name()`, `create_collection()`, `index_chunks()`, `point_id()`), `backend/scripts/build_index.py` (`python -m scripts.build_index [--chunks fixed_800_100] [--recreate]`), `backend/tests/test_index.py` (3 tests, in-memory Qdrant, no Docker needed).
+- Collection `chunks_fixed_800_100`: one collection per chunking (`chunks_{chunker}`), so an ablation row picks its index by config. 17,584 points, status green, built in 56 s.
+- Point id = UUID5 of `chunk_id` (stable: re-indexing overwrites, never duplicates). Named vector `dense`: 1,024-dim, cosine. BM25 (A3.1) will be a second named vector in the same collection.
+- Payload = every chunk field (see A2.1 notes), including `text`. Payload indexes: keyword on `doc_name, company, period, filing_type, sector, section, chunk_type, chunker, access_groups`; integer on `year, quarter, page` (for A3.4 filters).
+- Checks: a real question returns the same top 5 from Qdrant as a direct numpy search; a `company = AMD` filter works on the server (the unfiltered top hit for an AMD question is a Corning page; filtered, AMD_2022_10K p42 comes first).
+- Rebuild: `docker compose up -d qdrant` (repo root), then `python -m scripts.build_index --recreate` (needs the chunk file and cached vectors).
+- For A2.4: `get_client().query_points("chunks_fixed_800_100", query=embed_query(q).tolist(), using="dense", limit=5, with_payload=True)`.
+- **Shared-file changes (B, please note):**
+  - `docker-compose.yml`: the Qdrant volume is now `${QDRANT_STORAGE_DIR:-./qdrant_storage}:/qdrant/storage`. Default unchanged (`./qdrant_storage`); set `QDRANT_STORAGE_DIR` in your own `.env` to keep the database elsewhere (mine is on D:, outside OneDrive, which should not sync a live database).
+  - `backend/environment.yml`: added `qdrant-client>=1.13,<1.14` (matches the v1.13.4 server). Run `conda env update -f backend/environment.yml`.
 
 <!-- A: add notes and new tasks above this line in the right phase -->
 
