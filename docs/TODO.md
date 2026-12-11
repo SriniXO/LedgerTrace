@@ -141,11 +141,11 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - [x] B1.4 Evidence-page check and tests
 
 ### Phase 2: LLM and evaluation harness
-- [ ] B2.1 Switch `.env.example` and `config.py` from Anthropic/OpenAI to Groq (`GROQ_API_KEY`, `GROQ_MODEL`)
-- [ ] B2.2 Groq wrapper: temperature 0, response cache on disk, retry with backoff on HTTP 429 (`llm/`)
-- [ ] B2.3 Answer prompt: answer only from context, cite pages, say "cannot answer" otherwise
-- [ ] B2.4 `eval/run_eval.py --config X --split tune|test`: accuracy, Recall@5, MRR, p95 latency, tokens
-- [ ] B2.5 Numeric match within 1% + LLM judge for text answers
+- [x] B2.1 Switch `.env.example` and `config.py` from Anthropic/OpenAI to Groq (`GROQ_API_KEY`, `GROQ_MODEL`)
+- [x] B2.2 Groq wrapper: temperature 0, response cache on disk, retry with backoff on HTTP 429 (`llm/`)
+- [x] B2.3 Answer prompt: answer only from context, cite pages, say "cannot answer" otherwise
+- [x] B2.4 `eval/run_eval.py --config X --split tune|test`: accuracy, Recall@5, MRR, p95 latency, tokens
+- [x] B2.5 Numeric match within 1% + LLM judge for text answers
 - [ ] B2.6 `eval/configs/01_dense_fixed.yaml` → row 1 (with A2.4)
 
 ### Phase 3: score the retrieval rows
@@ -170,6 +170,14 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - [ ] B6.3 Final run of all 7 configs on the 100 held-out questions (split with A if rate limits bite)
 
 ### B notes
+
+**B2.1–B2.5 finished (2026-12-11): LLM + eval harness**
+- Groq retired Llama 3.1 8B; default model is now `openai/gpt-oss-20b` (`GROQ_MODEL` in `.env` overrides; pinned in each eval config).
+- Code: `app/llm/client.py` (wrapper: temp 0, disk cache in `.cache/llm/`, Groq SDK retries 429), `app/llm/answer.py` (prompt; LLM cites numbered sources `[1]`, code maps them to `doc_name` + `page`; abstains with "Cannot answer."), `eval/scoring.py` (1% numeric match for the 52 number-only gold answers, LLM judge for the rest, page Recall@k + reciprocal rank), `eval/retrievers.py`, `eval/run_eval.py`.
+- **For A:** the eval calls `retrieve(question: str, cfg: dict) -> list[chunk]` from `app.retrieval` (best first; needs `doc_name`, `page`, `text`, optional `score`). `cfg` is the config's `retrieval:` block, so its keys are yours. Recall@5/MRR live in `eval/scoring.py:retrieval_metrics`; reuse it for A2.5.
+- `00_gold_stub.yaml`: stand-in retriever returning the gold evidence pages (upper bound, not a table row). `01_dense_fixed.yaml` is ready and switches to `retriever: real`; it runs as soon as A2.4 lands.
+- Run: `python -m eval.run_eval --config 00_gold_stub --split tune [--limit 5] [--retrieval-only]`. First 5 tune questions on the stub: accuracy 0.4, 1 abstention, ~11k tokens. Failures seen: arithmetic error (→ B5.3 calculation tool), over-abstaining when the question allows "metric not relevant" (prompt tuning, tune split only).
+
 <!-- B: add notes and new tasks above this line in the right phase -->
 
 ---

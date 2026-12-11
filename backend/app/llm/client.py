@@ -1,0 +1,93 @@
+"""Groq chat model wrapper.
+
+- Temperature 0 by default.
+- Every response is cached on disk, keyed by model, prompt and settings, so reruns cost no tokens.
+- HTTP 429 (rate limit) and 5xx errors are retried with exponential backoff by the Groq SDK
+  (`max_retries`), which also honours Groq's `retry-after` header.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from dataclasses import asdict, dataclass
+from functools import lru_cache
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_groq import ChatGroq
+
+from app import config
+
+
+class LLMConfigError(RuntimeError):
+    """The LLM cannot be called because of local setup (e.g. no API key)."""
+
+
+@dataclass
+class LLMResult:
+    text: str
+    model: str
+    cached: bool
+    latency_ms: float
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+def _cache_key(model: str, system: str | None, prompt: str, temperature: float, max_tokens: int) -> str:
+    payload = json.dumps(
+        {"model": model, "system": system, "prompt": prompt, "temperature": temperature, "max_tokens": max_tokens},
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+@lru_cache(maxsize=8)
+def _chat_model(model: str, temperature: float, max_tokens: int) -> ChatGroq:
+    if not config.GROQ_API_KEY:
+        raise LLMConfigError("GROQ_API_KEY is not set. Add your own key to the repo-root .env file.")
+    return ChatGroq(
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        max_retries=config.LLM_MAX_RETRIES,
+        api_key=config.GROQ_API_KEY,
+    )
+
+
+def complete(
+    prompt: str,
+    *,
+    system: str | None = None,
+    model: str | None = None,
+    temperature: float = 0.0,
+    max_tokens: int = 512,
+    use_cache: bool = True,
+) -> LLMResult:
+    """Send one prompt to Groq and return the answer, reading and writing the disk cache."""
+    model = model or config.GROQ_MODEL
+    cache_file = config.LLM_CACHE_DIR / f"{_cache_key(model, system, prompt, temperature, max_tokens)}.json"
+
+    if use_cache and cache_file.exists():
+        start = time.perf_counter()
+        data = json.loads(cache_file.read_text(encoding="utf-8"))
+        data.update(cached=True, latency_ms=round((time.perf_counter() - start) * 1000, 1))
+        return LLMResult(**data)
+
+    messages = ([SystemMessage(system)] if system else []) + [HumanMessage(prompt)]
+    start = time.perf_counter()
+    reply = _chat_model(model, temperature, max_tokens).invoke(messages)
+    latency_ms = round((time.perf_counter() - start) * 1000, 1)
+
+    usage = reply.usage_metadata or {}
+    result = LLMResult(
+        text=str(reply.content),
+        model=model,
+        cached=False,
+        latency_ms=latency_ms,
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
+    )
+    config.LLM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(json.dumps(asdict(result), ensure_ascii=False), encoding="utf-8")
+    return result
