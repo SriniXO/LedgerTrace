@@ -5,12 +5,13 @@ The interface agreed in docs/TODO.md:  ``retrieve(question: str, cfg: dict) -> l
 ``cfg`` is either an eval config (retrieval keys under ``retrieval:``) or just that section:
 
     retrieval:
-      chunks: fixed_800_100   # which chunk file / Qdrant collection (chunks_{chunks})
+      chunking: fixed_800_100 # which chunk file / Qdrant collection (chunks_{chunking})
       top_k: 5
       dense: true
       bm25: false             # A3.1-A3.2
       reranker: false         # A3.3
       metadata_filter: false  # A3.4
+      contextual_prefix: false  # A4.3
 
 Each returned chunk is the stored chunk record (doc_name, company, period, filing_type, section,
 page, chunk_type, text, access_groups, ...) plus ``score`` (cosine similarity) and ``rank`` (1 = best).
@@ -23,9 +24,9 @@ from qdrant_client import QdrantClient
 from app.retrieval.embed import embed_queries, embed_query
 from app.retrieval.index import DENSE, collection_name, get_client
 
-DEFAULTS = {"chunks": "fixed_800_100", "top_k": 5, "dense": True,
-            "bm25": False, "reranker": False, "metadata_filter": False}
-NOT_BUILT = ["bm25", "reranker", "metadata_filter"]
+DEFAULTS = {"chunking": "fixed_800_100", "top_k": 5, "dense": True,
+            "bm25": False, "reranker": False, "metadata_filter": False, "contextual_prefix": False}
+NOT_BUILT = ["bm25", "reranker", "metadata_filter", "contextual_prefix"]
 
 
 def retrieval_config(cfg: dict | None) -> dict:
@@ -65,7 +66,7 @@ def retrieve_batch(questions: list[str], cfg: dict | None = None, client: Qdrant
 
 def _search(client: QdrantClient, rc: dict, vec) -> list[dict]:
     points = client.query_points(
-        collection_name(rc["chunks"]),
+        collection_name(rc["chunking"]),
         query=[float(x) for x in vec],
         using=DENSE,
         limit=int(rc["top_k"]),

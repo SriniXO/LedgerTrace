@@ -66,6 +66,7 @@ def test_retrieve_batch_embeds_and_caches_questions(setup, monkeypatch):
     ({"bm25": True}, NotImplementedError),
     ({"reranker": True}, NotImplementedError),
     ({"metadata_filter": True}, NotImplementedError),
+    ({"contextual_prefix": True}, NotImplementedError),
     ({"dense": False}, ValueError),
     ({"top_k": 0}, ValueError),
     ({"topk": 5}, ValueError),  # typo must not be silently ignored
@@ -76,5 +77,18 @@ def test_config_rejects_unbuilt_or_wrong_options(bad, err):
 
 
 def test_config_defaults():
-    rc = retrieval_config({"llm": {"model": "x"}, "retrieval": {"chunks": "fixed_800_100"}})
+    rc = retrieval_config({"llm": {"model": "x"}, "retrieval": {"chunking": "fixed_800_100"}})
     assert rc["top_k"] == 5 and rc["dense"] and not rc["bm25"]
+
+
+def test_accepts_rshd123_row1_config():
+    import yaml
+    from pathlib import Path
+    cfg = yaml.safe_load((Path(__file__).resolve().parents[1] / "eval/configs/01_dense_fixed.yaml").read_text())
+    rc = retrieval_config(cfg["retrieval"])  # run_eval passes the retrieval section
+    assert rc["chunking"] == "fixed_800_100" and rc["top_k"] == 5
+
+
+def test_package_level_import():
+    from app.retrieval import retrieve as r
+    assert r is retrieve
