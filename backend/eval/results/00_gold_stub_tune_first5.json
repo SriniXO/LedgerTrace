@@ -1,0 +1,192 @@
+{
+  "config": "00_gold_stub",
+  "split": "tune",
+  "retrieval_only": false,
+  "limit": 5,
+  "settings": {
+    "retriever": "gold",
+    "retrieval": {
+      "top_k": 5
+    },
+    "llm": {
+      "model": "openai/gpt-oss-20b",
+      "judge_model": "openai/gpt-oss-20b",
+      "max_tokens": 2048
+    },
+    "name": "00_gold_stub"
+  },
+  "metrics": {
+    "n": 5,
+    "recall_at_5": 1.0,
+    "mrr": 1.0,
+    "accuracy": 0.4,
+    "abstention_rate": 0.2,
+    "p95_latency_ms": null,
+    "input_tokens": 8839,
+    "output_tokens": 2356
+  },
+  "rows": [
+    {
+      "id": "financebench_id_00206",
+      "question_type": "domain-relevant",
+      "retrieved": [
+        {
+          "doc_name": "JPMORGAN_2022_10K",
+          "page": 2,
+          "score": 1.0
+        }
+      ],
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "latency_ms": 17.2,
+      "gold": "Since JPM is a financial institution, gross margin is not a relevant metric.",
+      "prediction": "Cannot answer.",
+      "citations": [],
+      "abstained": true,
+      "correct": false,
+      "method": "abstained",
+      "cached": true,
+      "input_tokens": 1391,
+      "output_tokens": 199
+    },
+    {
+      "id": "financebench_id_00215",
+      "question_type": "domain-relevant",
+      "retrieved": [
+        {
+          "doc_name": "VERIZON_2022_10K",
+          "page": 55,
+          "score": 1.0
+        },
+        {
+          "doc_name": "VERIZON_2022_10K",
+          "page": 22,
+          "score": 1.0
+        }
+      ],
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "latency_ms": 9.4,
+      "gold": "Yes. Verizon's capital intensity ratio was approximately 2.774729. This means that it took approximately $2.77 of assets to generate $1 of revenue and thus, Verizon can be considered capital intensive.",
+      "prediction": "Yes – Verizon is a capital‑intensive business.  \nCapital expenditures in FY 2022 were $23.1 billion, which is **16.9 % of its $136.835 billion operating revenue** (23.1 / 136.835 ≈ 0.169)【2】.  \nWith total assets of $379.68 billion, its asset turnover is only 0.36 (136.835 / 379.68), indicating that a large portion of its revenue is tied up in fixed assets【1】.",
+      "citations": [
+        {
+          "doc_name": "VERIZON_2022_10K",
+          "page": 22
+        },
+        {
+          "doc_name": "VERIZON_2022_10K",
+          "page": 55
+        }
+      ],
+      "abstained": false,
+      "correct": true,
+      "method": "judge",
+      "cached": true,
+      "input_tokens": 2321,
+      "output_tokens": 696
+    },
+    {
+      "id": "financebench_id_00283",
+      "question_type": "novel-generated",
+      "retrieved": [
+        {
+          "doc_name": "Pfizer_2023Q2_10Q",
+          "page": 40,
+          "score": 1.0
+        }
+      ],
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "latency_ms": 10.1,
+      "gold": "77.78",
+      "prediction": "$700 million\n\nPfizer expects to incur about $700 million in costs to separate Upjohn, with roughly 90 % already incurred through Q2 2023. This figure represents the total expected cost of the spin‑off. [1]",
+      "citations": [
+        {
+          "doc_name": "Pfizer_2023Q2_10Q",
+          "page": 40
+        }
+      ],
+      "abstained": false,
+      "correct": false,
+      "method": "numeric",
+      "cached": true,
+      "input_tokens": 1256,
+      "output_tokens": 172
+    },
+    {
+      "id": "financebench_id_00407",
+      "question_type": "novel-generated",
+      "retrieved": [
+        {
+          "doc_name": "MGMRESORTS_2023Q2_10Q",
+          "page": 10,
+          "score": 1.0
+        }
+      ],
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "latency_ms": 8.2,
+      "gold": "the biggest short term investment is in corporate bonds (almost 82% of the total investment)",
+      "prediction": "Corporate bonds – $416,420 thousand.  \n\nThe short‑term investment in corporate bonds ($416,420 k) is the highest among the listed debt categories (U.S. government securities $57,696 k, U.S. agency securities $29,049 k, commercial paper $4,561 k) as of June 30 2023【1】.",
+      "citations": [
+        {
+          "doc_name": "MGMRESORTS_2023Q2_10Q",
+          "page": 10
+        }
+      ],
+      "abstained": false,
+      "correct": true,
+      "method": "judge",
+      "cached": true,
+      "input_tokens": 1394,
+      "output_tokens": 367
+    },
+    {
+      "id": "financebench_id_00499",
+      "question_type": "domain-relevant",
+      "retrieved": [
+        {
+          "doc_name": "3M_2022_10K",
+          "page": 47,
+          "score": 1.0
+        },
+        {
+          "doc_name": "3M_2022_10K",
+          "page": 49,
+          "score": 1.0
+        },
+        {
+          "doc_name": "3M_2022_10K",
+          "page": 51,
+          "score": 1.0
+        }
+      ],
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "latency_ms": 11.0,
+      "gold": "No, the company is managing its CAPEX and Fixed Assets pretty efficiently, which is evident from below key metrics:\nCAPEX/Revenue Ratio: 5.1%\nFixed assets/Total Assets: 20%\nReturn on Assets= 12.4%",
+      "prediction": "**Answer:** No – 3M is not a capital‑intensive business in FY 2022.  \n\n**Explanation:**  \n- Net sales were $34,229 million [1].  \n- Net property, plant and equipment were $9,178 million, giving a PP&E‑to‑sales ratio of 9,178 / 34,229 ≈ 0.27 (27 %) [2].  \n- Total assets were $46,455 million, a total‑assets‑to‑sales ratio of 46,455 / 34,229 ≈ 1.36.  \n- Capital expenditures (purchases of PP&E) were $1,749 million, only 1.7 % of sales [3].  \n\nThese ratios are modest compared with typical capital‑intensive industries, indicating 3M operates with relatively lower fixed‑asset intensity.",
+      "citations": [
+        {
+          "doc_name": "3M_2022_10K",
+          "page": 47
+        },
+        {
+          "doc_name": "3M_2022_10K",
+          "page": 49
+        },
+        {
+          "doc_name": "3M_2022_10K",
+          "page": 51
+        }
+      ],
+      "abstained": false,
+      "correct": false,
+      "method": "judge",
+      "cached": true,
+      "input_tokens": 2477,
+      "output_tokens": 922
+    }
+  ]
+}
