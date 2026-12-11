@@ -50,7 +50,7 @@ pipeline version.
 | Python environment | Miniconda (Python 3.11) | |
 | PDF parsing | PyMuPDF (text, page by page); Docling (tables) | |
 | Vector database | Qdrant, run in Docker | Stores dense + sparse vectors and chunk metadata (company, period, section, page) |
-| Embeddings | BAAI bge-m3 via LangChain `HuggingFaceEmbeddings` | Local and free; runs on CPU, so embed once and cache |
+| Embeddings | BAAI bge-m3 via LangChain `HuggingFaceEmbeddings` | Free. The corpus was embedded once on a free Kaggle GPU and cached; queries are embedded locally on CPU |
 | Keyword search | BM25 (or Qdrant sparse vectors) | Fused with dense results using Reciprocal Rank Fusion (RRF) |
 | Reranker | BAAI bge-reranker-v2-m3 via LangChain `CrossEncoderReranker` | Local and free; slow on CPU, so rerank only the top 30-50 candidates |
 | LLM | **Groq** (hosted open models, free tier), e.g. Llama 3.1 8B | Via `langchain-groq`; fast on a no-GPU laptop and $0. Pin the exact model ID in each eval config (check current IDs in the Groq console; Groq retires models). Temperature 0 |
@@ -114,6 +114,11 @@ bind first. Therefore:
   if one of those is used, chunks must be at most ~500 tokens or their tail is silently dropped.
 - Normalize embeddings and use cosine distance in Qdrant (bge-m3 dense vectors are 1,024-dim).
 - Embedding the corpus on CPU takes a long time: embed once, cache to disk, and never re-embed unchanged chunks.
+- **The corpus was embedded on Kaggle, not on a laptop.** Same model (bge-m3, pinned revision), run on a free
+  Kaggle T4 GPU with `backend/notebooks/embed_chunks_colab.ipynb`: 39 minutes instead of ~8.6 hours on CPU.
+  The vectors are shared as `data/processed/embeddings/BAAI__bge-m3/shard_*.npz` (git-ignored; 17,565 unique
+  chunk texts, 1,024-dim, normalized). `python -m scripts.embed_chunks --verify 5` re-embeds 5 chunks locally and
+  must give cosine 1.000000. Only questions are embedded on the laptop at query time.
 - Queries and passages use the same model; bge-m3 needs no query instruction prefix.
 
 ## Repository layout
