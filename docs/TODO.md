@@ -132,21 +132,23 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - Code: `backend/app/retrieval/search.py`, `backend/tests/test_search.py` (10 tests, in-memory Qdrant).
 - Use:
   ```python
-  from app.retrieval.search import retrieve, retrieve_batch
+  from app.retrieval import retrieve, retrieve_batch   # what eval/retrievers.py already imports
   chunks = retrieve(question, cfg)                  # one question -> list of chunk dicts, best first
   results = retrieve_batch(questions, cfg)          # many questions (eval): embeds them together, caches vectors
   ```
 - `cfg` = the whole eval config (keys read from `retrieval:`) or just that section. Keys and defaults:
   ```yaml
   retrieval:
-    chunks: fixed_800_100   # chunk file / Qdrant collection chunks_{chunks}
+    chunking: fixed_800_100 # chunk file / Qdrant collection chunks_{chunking}
     top_k: 5
     dense: true
     bm25: false             # A3.1-A3.2
     reranker: false         # A3.3
     metadata_filter: false  # A3.4
+    contextual_prefix: false  # A4.3
   ```
-  Unknown keys (typos) raise `ValueError`; options not built yet (`bm25`, `reranker`, `metadata_filter: true`) raise `NotImplementedError`, so an ablation row can never report numbers for a component it did not run.
+  These are exactly the keys in B's `eval/configs/01-04_*.yaml`. Unknown keys (typos) raise `ValueError`; options not built yet (`bm25`, `reranker`, `metadata_filter`, `contextual_prefix: true`) raise `NotImplementedError`, so an ablation row can never report numbers for a component it did not run (rows 2-4 will fail loudly until A3 lands).
+- Checked with B's harness: `python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only --limit 3` runs end to end on the real index.
 - Each returned chunk = the stored chunk record (A2.1 fields) + `score` (cosine) + `rank` (1 = best). Cite with `doc_name` + `page` (zero-based; show `page + 1` to users).
 - Speed: first call loads bge-m3 (~20-30 s on CPU); after that well under 1 s per question. Needs Qdrant running and the index built (A2.3).
 - Question vectors: `retrieve()` writes nothing to disk; `retrieve_batch()` caches question vectors in `data/processed/embeddings/queries/` (one file per new batch), so eval reruns skip embedding. (Changed `embed_query()` accordingly; added `embed_queries()`.)
