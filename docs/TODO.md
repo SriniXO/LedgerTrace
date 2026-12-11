@@ -59,7 +59,7 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - [x] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
 - [x] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
 - [x] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
-- [ ] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
+- [x] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
 
 ### Phase 3: hybrid search and reranking
 - [ ] A3.1 BM25 sparse vectors in Qdrant
@@ -153,6 +153,22 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - Speed: first call loads bge-m3 (~20-30 s on CPU); after that well under 1 s per question. Needs Qdrant running and the index built (A2.3).
 - Question vectors: `retrieve()` writes nothing to disk; `retrieve_batch()` caches question vectors in `data/processed/embeddings/queries/` (one file per new batch), so eval reruns skip embedding. (Changed `embed_query()` accordingly; added `embed_queries()`.)
 - Live check: 10 tune questions, 5/10 have an evidence page in the top 5 (same as the A2.2 sanity check). The real numbers on all 50 tune questions are A2.5.
+
+**A2.5 finished (2026-12-11): row 1 retrieval scores on the tune split (no LLM calls)**
+- Run: `python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only` (B's harness, A's `retrieve()`), then `python -m eval.make_table --split tune` and `python -m scripts.retrieval_failures`.
+- **Row 1 (dense only, fixed 800/100 chunks, whole corpus, no filters): Recall@5 0.380, MRR 0.288.** 22/50 questions have at least one evidence page in the top 5. Recall@5 = share of a question's evidence pages in the top 5, averaged (B's `eval/scoring.py`).
+- Files: `backend/eval/results/01_dense_fixed_tune_retrieval.json` (per question), `ablation_tune.md/.csv` (row 1 added), `01_dense_fixed_tune_retrieval_failures.md` (counts + 5 examples).
+- New: `backend/scripts/retrieval_failures.py` (+ `tests/test_retrieval_failures.py`) sorts every question into hit / partial / wrong page / wrong filing / wrong company and saves examples; reuse it for every row (A3.5).
+
+  | Outcome | Questions |
+  |---|---|
+  | hit (all evidence pages in top 5) | 16 |
+  | partial (some) | 6 |
+  | wrong page (right filing, wrong pages) | **24** |
+  | wrong filing (right company, e.g. wrong year/form) | 3 |
+  | wrong company | 1 |
+- What this says for Phase 3: the main problem is **ranking pages inside the right filing** (24/50), not finding the filing; the reranker (A3.3) and BM25 for exact line items and numbers (A3.1-A3.2) target that. Wrong filing/company (4/50, e.g. Pfizer 2021 10-K pages for a 2023 Q2 10-Q question; JPMorgan pages for a J&J question) is what metadata filters (A3.4) fix. Many "wrong page" evidence pages are tables, which A4.1 addresses.
+- `latency_ms` of the first question includes loading bge-m3 (~18 s); the rest are fast.
 
 <!-- A: add notes and new tasks above this line in the right phase -->
 
