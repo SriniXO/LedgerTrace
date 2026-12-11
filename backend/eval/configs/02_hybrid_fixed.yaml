@@ -1,0 +1,15 @@
+# Ablation row 2: hybrid retrieval (dense + BM25, fused with RRF) over fixed-size chunks. Needs A3.1-A3.2.
+retriever: real
+retrieval:                         # passed to retrieve() as cfg; keys owned by A
+  chunking: fixed_800_100
+  dense: true
+  bm25: true
+  reranker: false
+  metadata_filter: false
+  contextual_prefix: false
+  top_k: 5
+llm:
+  model: openai/gpt-oss-20b        # pinned Groq model ID (Groq retires models: check the console)
+  judge_model: openai/gpt-oss-20b
+  max_tokens: 2048
+agent: false

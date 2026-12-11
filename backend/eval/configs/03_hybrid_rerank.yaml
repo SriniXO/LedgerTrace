@@ -1,0 +1,15 @@
+# Ablation row 3: row 2 + bge-reranker-v2-m3 over the top 30-50 candidates, keep 5. Needs A3.3.
+retriever: real
+retrieval:                         # passed to retrieve() as cfg; keys owned by A
+  chunking: fixed_800_100
+  dense: true
+  bm25: true
+  reranker: true
+  metadata_filter: false
+  contextual_prefix: false
+  top_k: 5
+llm:
+  model: openai/gpt-oss-20b        # pinned Groq model ID (Groq retires models: check the console)
+  judge_model: openai/gpt-oss-20b
+  max_tokens: 2048
+agent: false

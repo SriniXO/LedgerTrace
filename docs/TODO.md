@@ -150,7 +150,7 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 
 ### Phase 3: score the retrieval rows
 - [ ] B3.1 Configs 02–04 and answer-accuracy runs for rows 2–4 (tune split)
-- [ ] B3.2 Results → ablation table script (markdown + CSV)
+- [x] B3.2 Results → ablation table script (markdown + CSV)
 
 ### Phase 4: score the chunking rows
 - [ ] B4.1 Configs 05–06 and accuracy runs for rows 5–6
@@ -177,6 +177,10 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - **For A:** the eval calls `retrieve(question: str, cfg: dict) -> list[chunk]` from `app.retrieval` (best first; needs `doc_name`, `page`, `text`, optional `score`). `cfg` is the config's `retrieval:` block, so its keys are yours. Recall@5/MRR live in `eval/scoring.py:retrieval_metrics`; reuse it for A2.5.
 - `00_gold_stub.yaml`: stand-in retriever returning the gold evidence pages (upper bound, not a table row). `01_dense_fixed.yaml` is ready and switches to `retriever: real`; it runs as soon as A2.4 lands.
 - Run: `python -m eval.run_eval --config 00_gold_stub --split tune [--limit 5] [--retrieval-only]`. First 5 tune questions on the stub: accuracy 0.4, 1 abstention, ~11k tokens. Failures seen: arithmetic error (→ B5.3 calculation tool), over-abstaining when the question allows "metric not relevant" (prompt tuning, tune split only).
+
+**Phase 3 (2026-12-11)**
+- B3.2 done: `python -m eval.make_table --split tune` → `eval/results/ablation_tune.md` + `.csv` (one row per config; full runs win over `--retrieval-only` runs; `--limit` smoke runs skipped).
+- B3.1 configs ready: `02_hybrid_fixed` (bm25), `03_hybrid_rerank` (+ reranker), `04_hybrid_rerank_filter` (+ metadata_filter). Only the flags from the Interfaces list are set; A adds any extra keys (RRF k, rerank candidates). Runs wait on A3.1–A3.4.
 
 <!-- B: add notes and new tasks above this line in the right phase -->
 
