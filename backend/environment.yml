@@ -9,12 +9,16 @@ dependencies:
   - python=3.11
   - pip
   - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cpu   # CPU-only torch (no GPU, much smaller)
       # week 1: data + parsing
       - pymupdf>=1.24
       - python-dotenv>=1.0
       - pyyaml>=6.0
       - pandas>=2.2
-      # week 2: chunking (bge-m3 tokenizer; embeddings will add torch + sentence-transformers)
+      # week 2: chunking (bge-m3 tokenizer) + embeddings (bge-m3 via LangChain)
       - transformers>=4.44
+      - torch>=2.4
+      - sentence-transformers>=3.0
+      - langchain-huggingface>=0.1
       # tests
       - pytest>=8.0
