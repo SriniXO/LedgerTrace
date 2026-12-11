@@ -56,7 +56,7 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 
 ### Phase 2: baseline retrieval
 - [x] A2.1 Fixed-size chunking: ~800 tokens, 100 overlap, sized with the bge-m3 tokenizer (`ingest/chunk.py`)
-- [ ] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
+- [x] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
 - [ ] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
 - [ ] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
 - [ ] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
@@ -92,6 +92,16 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - All 168 evidence pages of the 150 questions have at least one chunk. 49 chunks are under 20 tokens (near-empty pages); kept.
 - Chunk record (for B): `chunk_id` (`{doc_name}::fixed_800_100::{n}`), `doc_name, company, period, year, quarter, filing_type, sector, section, page, chunk_type, chunker, n_tokens, text, access_groups`. `page` is one zero-based page (matches `evidence_page_num`); `section` is null until A4.2; `chunk_type` is `"text"`; `access_groups` is `[]` (unrestricted, RBAC undecided). Text is cut exactly from the page text, never rewritten.
 - Env: the bge-m3 tokenizer needs `transformers` (no torch yet). Still to add to `environment.yml` in its own commit.
+
+**A2.2 finished (2026-12-11): bge-m3 embeddings with on-disk cache**
+- Code: `backend/app/retrieval/embed.py` (`embed_texts()`, `embed_query()`, `EmbeddingCache`), `backend/scripts/embed_chunks.py` (`python -m scripts.embed_chunks [--verify N] [--embed]`), `backend/notebooks/embed_chunks_colab.ipynb` (same embedding on a free Colab/Kaggle GPU), `backend/tests/test_embed.py`.
+- Model: `BAAI/bge-m3` pinned to revision `5617a9f6...` (same weights on laptop and GPU), loaded through LangChain `HuggingFaceEmbeddings` on CPU; float32, 1,024-dim, normalized to length 1 (use cosine in Qdrant). Questions use the same model, no prefix.
+- Cache: `data/processed/embeddings/BAAI__bge-m3/shard_*.npz` (git-ignored; `keys` + `vectors`). Key = sha256 of model@revision + exact text, so unchanged text is never re-embedded and identical text in later chunkings reuses its vector. Any shard dropped in the folder is picked up.
+- Speed: laptop CPU ~0.57 chunks/s (~8.6 h for all); Kaggle T4 GPU 39 min. All 17,584 chunks (17,565 unique texts) were embedded on Kaggle, then `--verify 5` re-embedded 5 on the laptop: cosine 1.000000.
+- Rebuild: run the notebook on Kaggle/Colab with `fixed_800_100.jsonl`, put the `.npz` in the folder above, run `--verify 5`. (Or `--embed` locally overnight; it resumes after stops.)
+- Sanity check (not A2.5): 10 tune questions, dense only, whole corpus, no filters: 5/10 have an evidence page in the top 5. Misses include an AMD question whose top hit is a Corning filing, i.e. what metadata filters (A3.4) should fix.
+- For A2.3: load `fixed_800_100.jsonl`, get each chunk's vector with `EmbeddingCache().get(text)`, upsert with the chunk fields as payload. For A2.4: `embed_query(question)`.
+- Env: `torch` (CPU), `sentence-transformers`, `langchain-huggingface` added to `environment.yml`. Model files live in `HF_HOME` (set in your own `.env`; ~4 GB).
 
 <!-- A: add notes and new tasks above this line in the right phase -->
 
