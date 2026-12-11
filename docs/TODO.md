@@ -58,7 +58,7 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - [x] A2.1 Fixed-size chunking: ~800 tokens, 100 overlap, sized with the bge-m3 tokenizer (`ingest/chunk.py`)
 - [x] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
 - [x] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
-- [ ] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
+- [x] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
 - [ ] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
 
 ### Phase 3: hybrid search and reranking
@@ -127,6 +127,30 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - **Shared-file changes (B, please note):**
   - `docker-compose.yml`: the Qdrant volume is now `${QDRANT_STORAGE_DIR:-./qdrant_storage}:/qdrant/storage`. Default unchanged (`./qdrant_storage`); set `QDRANT_STORAGE_DIR` in your own `.env` to keep the database elsewhere (mine is on D:, outside OneDrive, which should not sync a live database).
   - `backend/environment.yml`: added `qdrant-client>=1.13,<1.14` (matches the v1.13.4 server). Run `conda env update -f backend/environment.yml`.
+
+**A2.4 finished (2026-12-11): `retrieve()`, dense only, top 5**: B, this replaces your stub
+- Code: `backend/app/retrieval/search.py`, `backend/tests/test_search.py` (10 tests, in-memory Qdrant).
+- Use:
+  ```python
+  from app.retrieval.search import retrieve, retrieve_batch
+  chunks = retrieve(question, cfg)                  # one question -> list of chunk dicts, best first
+  results = retrieve_batch(questions, cfg)          # many questions (eval): embeds them together, caches vectors
+  ```
+- `cfg` = the whole eval config (keys read from `retrieval:`) or just that section. Keys and defaults:
+  ```yaml
+  retrieval:
+    chunks: fixed_800_100   # chunk file / Qdrant collection chunks_{chunks}
+    top_k: 5
+    dense: true
+    bm25: false             # A3.1-A3.2
+    reranker: false         # A3.3
+    metadata_filter: false  # A3.4
+  ```
+  Unknown keys (typos) raise `ValueError`; options not built yet (`bm25`, `reranker`, `metadata_filter: true`) raise `NotImplementedError`, so an ablation row can never report numbers for a component it did not run.
+- Each returned chunk = the stored chunk record (A2.1 fields) + `score` (cosine) + `rank` (1 = best). Cite with `doc_name` + `page` (zero-based; show `page + 1` to users).
+- Speed: first call loads bge-m3 (~20-30 s on CPU); after that well under 1 s per question. Needs Qdrant running and the index built (A2.3).
+- Question vectors: `retrieve()` writes nothing to disk; `retrieve_batch()` caches question vectors in `data/processed/embeddings/queries/` (one file per new batch), so eval reruns skip embedding. (Changed `embed_query()` accordingly; added `embed_queries()`.)
+- Live check: 10 tune questions, 5/10 have an evidence page in the top 5 (same as the A2.2 sanity check). The real numbers on all 50 tune questions are A2.5.
 
 <!-- A: add notes and new tasks above this line in the right phase -->
 
