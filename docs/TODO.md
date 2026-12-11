@@ -103,6 +103,19 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - For A2.3: load `fixed_800_100.jsonl`, get each chunk's vector with `EmbeddingCache().get(text)`, upsert with the chunk fields as payload. For A2.4: `embed_query(question)`.
 - Env: `torch` (CPU), `sentence-transformers`, `langchain-huggingface` added to `environment.yml`. Model files live in `HF_HOME` (set in your own `.env`; ~4 GB).
 
+**`backend/environment.yml` changes in Phase 2 (A2.1 + A2.2)**: B, please run `conda env update -f backend/environment.yml`
+
+| Change | Why | Commit |
+|---|---|---|
+| `--extra-index-url https://download.pytorch.org/whl/cpu` (first line under `pip:`) | Installs the CPU-only `torch` build (no GPU here; ~200 MB instead of ~2.5 GB) | `75d65f5` |
+| `transformers>=4.44` | bge-m3 tokenizer for chunk sizing (A2.1) | `8cf76f7` |
+| `torch>=2.4` | Runs bge-m3 (A2.2) | `75d65f5` |
+| `sentence-transformers>=3.0` | Loads and runs bge-m3 (A2.2) | `75d65f5` |
+| `langchain-huggingface>=0.1` | `HuggingFaceEmbeddings` wrapper (CLAUDE.md: LangChain wraps the embedder) (A2.2) | `75d65f5` |
+| Comment `# week 2: chunking (bge-m3 tokenizer) + embeddings (bge-m3 via LangChain)` | Groups the week-2 packages | `75d65f5` |
+
+Nothing was removed or changed for the week-1 packages. Optional, in your own `.env` (not committed): `HF_HOME=<folder for model files>` if your C: drive is short on space; the bge-m3 download is ~2.3-4 GB.
+
 <!-- A: add notes and new tasks above this line in the right phase -->
 
 ---
