@@ -204,72 +204,9 @@ GET  /llm/test     Groq LLM is reachable
 POST /ask          question -> answer with page citations
 ```
 
-See [docs/ENDPOINTS.md](docs/ENDPOINTS.md).
-
-## Evaluation
-
-Dataset: the 150 open-source [FinanceBench](https://github.com/patronus-ai/financebench) questions (50 per question type) over 84 filings, split into **50 tune** and **100 held-out** questions (seed 42). Prompts, thresholds and configs are tuned only on the 50; the 100 are used once, for the final table.
-
-```bash
-cd backend
-python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only   # Recall@5 + MRR, no LLM calls
-python -m eval.run_eval --config 04_hybrid_rerank_filter --split tune           # + answer accuracy
-python -m eval.run_eval --config 07_agent --split tune --faithfulness           # + faithfulness
-python -m eval.make_table --split tune                                          # ablation table (md + csv)
-python -m scripts.retrieval_failures                                            # sort misses: wrong page / filing / company
-```
-
-Scoring: numeric answers match within 1%; text answers are judged by the LLM; retrieval is page-level Recall@5 and MRR against FinanceBench evidence pages.
-
-### Ablation (tune split, in progress)
-
-Each row adds one component and is a config change, not a code change.
-
-| Row | Config | What it adds | Recall@5 | MRR | Accuracy |
-|---|---|---|---|---|---|
-| 0 | `00_gold_stub` | gold evidence pages (upper bound, not a real row) | 1.000 | 1.000 | |
-| 1 | `01_dense_fixed` | bge-m3 dense search, fixed 800-token chunks | 0.380 | 0.288 | pending |
-| 2 | `02_hybrid_fixed` | + BM25, fused with RRF | 0.320 | 0.245 | pending |
-| 3 | `03_hybrid_rerank` | + cross-encoder reranker | pending | | |
-| 4 | `04_hybrid_rerank_filter` | + company / period filters | pending | | |
-| 5 | `05_section_chunks` | + section and table-aware chunks | pending | | |
-| 6 | `06_contextual_prefix` | + `[company \| type \| period \| section]` prefix | pending | | |
-| 7 | `07_agent` | + LangGraph agent (router, calculator, self-check) | pending | | |
-
-What row 1 shows: 24 of 50 questions find the right filing but the wrong page, so ranking pages inside a filing is the main problem. Dense search with metadata filters alone reaches Recall@5 0.48 in a quick check. Full numbers land in `backend/eval/results/ablation_tune.md`.
-
-## Tests
-
-```bash
-cd backend
-python -m pytest
-```
-
-166 tests, no real LLM calls (Groq is faked) and no Docker needed (Qdrant runs in memory). See [docs/TESTS.md](docs/TESTS.md) for what each file checks.
-
-## Groq Free-Tier Limits
-
-RAG prompts are large (5 chunks of ~800 tokens), so tokens-per-minute and per-day limits bind first:
-- Every LLM call is cached on disk (keyed by model, prompt and settings), so reruns cost no tokens.
-- HTTP 429 is retried with backoff.
-- Retrieval rows are tuned on Recall@5 and MRR, which need no LLM calls.
-- Long eval runs are split across team members (each on their own key) or across days.
-
-## Safety Notes
-
-- The LLM answers only from the retrieved pages and must cite them; with no supporting evidence it says "Cannot answer."
-- Arithmetic is done in Python, not by the LLM.
-- Every number in an agent answer must appear in a retrieved chunk; if it does not after one retry, the agent abstains.
-- Answers can still be wrong: check the cited page before relying on a figure.
-- FinanceBench PDFs are not redistributed here (the upstream license is not stated); `download_data` fetches them.
-
 ## Team
 
 | | GitHub | Owns |
 |---|---|---|
 | Srinivasan | [SriniXO](https://github.com/SriniXO) | ingestion, retrieval, Qdrant, frontend |
 | rshd123 | [rshd123](https://github.com/rshd123) | LLM, agent, evaluation, API |
-
-## License
-
-[MIT](LICENSE). FinanceBench: Islam et al., *FinanceBench: A New Benchmark for Financial Question Answering*, 2023 ([arXiv:2311.11944](https://arxiv.org/abs/2311.11944)).
