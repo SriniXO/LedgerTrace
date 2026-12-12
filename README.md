@@ -1,10 +1,11 @@
 <div align="center">
 
-# LedgerTrace
+# Zecho
+
 
 </div>
 
-LedgerTrace is a retrieval-augmented generation (RAG) system that answers natural-language questions over SEC filings (10-K, 10-Q, 8-K, earnings releases) with **page-level citations** and **measured accuracy**. It uses only pre-trained models, with no fine-tuning.
+Zecho is a retrieval-augmented generation (RAG) system that answers natural-language questions over SEC filings (10-K, 10-Q, 8-K, earnings releases) with **page-level citations** and **measured accuracy**. It uses only pre-trained models, with no fine-tuning.
 
 Finding one figure in a 300-page filing by hand takes 10 to 20 minutes. General-purpose chatbots answer fast but often give wrong numbers, figures from the wrong fiscal year, or claims with no source. LedgerTrace answers in seconds, cites the exact page for every claim, does arithmetic in Python instead of in the LLM, checks that every number in the answer appears in the evidence, and **abstains instead of guessing**. Accuracy is reported against the public [FinanceBench](https://github.com/patronus-ai/financebench) benchmark, so users know how far to trust it.
 
