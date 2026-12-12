@@ -1,12 +1,14 @@
 @echo off
-REM LedgerTrace: start Qdrant (Docker) and the FastAPI backend. Frontend: later.
-REM Start Docker Desktop first. Ctrl+C stops the backend, then the Qdrant container.
+REM LedgerTrace: start Qdrant (Docker), then the React frontend and the FastAPI backend as two
+REM subprocesses in this same terminal (their logs are interleaved).
+REM Start Docker Desktop first. Ctrl+C stops the frontend and the backend, then the Qdrant container.
 REM If Windows then asks "Terminate batch job (Y/N)?", either answer is fine: everything is already stopped.
 setlocal
 cd /d "%~dp0"
 
 set "ENV_NAME=rbac"
 set "API_PORT=8000"
+set "WEB_PORT=5173"
 
 docker info >nul 2>&1
 if errorlevel 1 (
@@ -14,7 +16,7 @@ if errorlevel 1 (
   goto fail
 )
 
-echo [1/2] Starting Qdrant...
+echo [1/3] Starting Qdrant...
 docker compose up -d qdrant
 if errorlevel 1 goto fail
 set /a TRIES=0
@@ -38,11 +40,26 @@ if not exist "%PY%" (
   goto fail
 )
 
-echo [2/2] Starting backend: http://localhost:%API_PORT%/docs  (Ctrl+C stops backend + Qdrant)
-cd backend
-REM The backend runs inside PowerShell only so its "finally" stops Qdrant on Ctrl+C:
-REM a plain batch file skips its remaining lines when Ctrl+C is pressed.
-powershell -NoProfile -Command "try { & '%PY%' -m uvicorn app.api.main:app --reload --port %API_PORT% } finally { [Console]::WriteLine('Stopping Qdrant...'); docker compose -f '%~dp0docker-compose.yml' stop qdrant }"
+set "HAS_NPM=1"
+where npm >nul 2>&1
+if errorlevel 1 (
+  echo npm not found: install Node.js to run the frontend. Starting the backend only.
+  set "HAS_NPM=0"
+)
+if "%HAS_NPM%"=="1" if not exist "frontend\node_modules" (
+  echo Installing frontend packages, first run only...
+  pushd frontend
+  call npm install
+  popd
+)
+
+echo [2/3] Starting frontend: http://localhost:%WEB_PORT%
+echo [3/3] Starting backend:  http://localhost:%API_PORT%/docs
+echo Ctrl+C stops frontend + backend + Qdrant.
+REM Both run inside one PowerShell: the frontend as a background subprocess sharing this console
+REM (Start-Process -NoNewWindow), the backend in the foreground. On Ctrl+C, "finally" kills the
+REM frontend's process tree and stops Qdrant (a plain batch file would skip its remaining lines).
+powershell -NoProfile -Command "$web = $null; try { if ('%HAS_NPM%' -eq '1') { $web = Start-Process -FilePath 'npm.cmd' -ArgumentList 'run','dev' -WorkingDirectory '%~dp0frontend' -NoNewWindow -PassThru }; Set-Location '%~dp0backend'; & '%PY%' -m uvicorn app.api.main:app --reload --port %API_PORT% } finally { if ($web -and -not $web.HasExited) { [Console]::WriteLine('Stopping frontend...'); taskkill /T /F /PID $web.Id 2>&1 | Out-Null }; [Console]::WriteLine('Stopping Qdrant...'); docker compose -f '%~dp0docker-compose.yml' stop qdrant }"
 exit /b 0
 
 :fail
