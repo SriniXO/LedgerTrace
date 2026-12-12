@@ -206,7 +206,7 @@ POST /ask          question -> answer with page citations
 
 ## Team
 
-| | GitHub | Owns |
+| | GitHub | |
 |---|---|---|
-| Srinivasan | [SriniXO](https://github.com/SriniXO) | ingestion, retrieval, Qdrant, frontend |
-| rshd123 | [rshd123](https://github.com/rshd123) | LLM, agent, evaluation, API |
+| Srinivasan | [SriniXO](https://github.com/SriniXO) | 
+| rshd123 | [rshd123](https://github.com/rshd123) | 
