@@ -113,9 +113,25 @@ def embed_texts(texts: list[str], cache: EmbeddingCache | None = None, model=Non
     return np.stack([cache.get(t) for t in texts]) if texts else np.zeros((0, DIM), np.float32)
 
 
+QUERIES_DIR = EMBEDDINGS_DIR / "queries"  # question vectors, kept apart from chunk vectors
+
+
 def embed_query(question: str, cache: EmbeddingCache | None = None, model=None) -> np.ndarray:
-    """One question vector (1024,). Same model and settings as chunks; cached too."""
-    return embed_texts([question], cache, model)[0]
+    """One question vector (1024,), same model and settings as chunks.
+
+    Without ``cache`` nothing is written to disk (an API would otherwise add a file per question);
+    use ``embed_queries`` to embed and cache a whole question set in one shard.
+    """
+    if cache is not None:
+        return embed_texts([question], cache, model)[0]
+    model = model or load_model()
+    return normalize(np.array([model.embed_query(question)], dtype=np.float32))[0]
+
+
+def embed_queries(questions: list[str], cache: EmbeddingCache | None = None, model=None) -> np.ndarray:
+    """Question vectors (n x 1024), cached under ``QUERIES_DIR`` (one shard per new batch)."""
+    cache = cache if cache is not None else EmbeddingCache(root=QUERIES_DIR)
+    return embed_texts(questions, cache, model, save_every=max(len(questions), 1))
 
 
 def normalize(vectors: np.ndarray) -> np.ndarray:

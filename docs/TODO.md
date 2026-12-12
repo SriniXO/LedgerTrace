@@ -128,13 +128,49 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
   - `docker-compose.yml`: the Qdrant volume is now `${QDRANT_STORAGE_DIR:-./qdrant_storage}:/qdrant/storage`. Default unchanged (`./qdrant_storage`); set `QDRANT_STORAGE_DIR` in your own `.env` to keep the database elsewhere (mine is on D:, outside OneDrive, which should not sync a live database).
   - `backend/environment.yml`: added `qdrant-client>=1.13,<1.14` (matches the v1.13.4 server). Run `conda env update -f backend/environment.yml`.
 
-**A2.4 + A2.5 finished (2026-12-11), done by B while A was away**
-- Code: `backend/app/retrieval/search.py` (`retrieve(question, cfg)`), `backend/tests/test_search.py` (in-memory Qdrant). `eval/retrievers.py` now imports it for `retriever: real`.
-- Dense only: question embedded with the same bge-m3 settings (kept in memory, not written to the shared shard folder), Qdrant `query_points` on `chunks_{chunking}`, returns every payload field + `score`, best first. Options not built yet (`bm25`, `reranker`, `metadata_filter`, `contextual_prefix`) raise instead of silently running as dense.
-- A2.5, tune split, `python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only`: **Recall@5 0.38, MRR 0.288** (`eval/results/01_dense_fixed_tune_retrieval.json`).
-- Of the 250 retrieved chunks: 134 from the right filing, 88 right company but wrong filing (other year/quarter), 28 wrong company. So metadata filters (A3.4) should help most.
+**A2.4 finished (2026-12-11): `retrieve()`, dense only, top 5**: B, this replaces your stub
+- Code: `backend/app/retrieval/search.py`, `backend/tests/test_search.py` (10 tests, in-memory Qdrant).
+- Use:
+  ```python
+  from app.retrieval import retrieve, retrieve_batch   # what eval/retrievers.py already imports
+  chunks = retrieve(question, cfg)                  # one question -> list of chunk dicts, best first
+  results = retrieve_batch(questions, cfg)          # many questions (eval): embeds them together, caches vectors
+  ```
+- `cfg` = the whole eval config (keys read from `retrieval:`) or just that section. Keys and defaults:
+  ```yaml
+  retrieval:
+    chunking: fixed_800_100 # chunk file / Qdrant collection chunks_{chunking}
+    top_k: 5
+    dense: true
+    bm25: false             # A3.1-A3.2
+    reranker: false         # A3.3
+    metadata_filter: false  # A3.4
+    contextual_prefix: false  # A4.3
+  ```
+  These are exactly the keys in B's `eval/configs/01-04_*.yaml`. Unknown keys (typos) raise `ValueError`; options not built yet (`bm25`, `reranker`, `metadata_filter`, `contextual_prefix: true`) raise `NotImplementedError`, so an ablation row can never report numbers for a component it did not run (rows 2-4 will fail loudly until A3 lands).
+- Checked with B's harness: `python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only --limit 3` runs end to end on the real index.
+- Each returned chunk = the stored chunk record (A2.1 fields) + `score` (cosine) + `rank` (1 = best). Cite with `doc_name` + `page` (zero-based; show `page + 1` to users).
+- Speed: first call loads bge-m3 (~20-30 s on CPU); after that well under 1 s per question. Needs Qdrant running and the index built (A2.3).
+- Question vectors: `retrieve()` writes nothing to disk; `retrieve_batch()` caches question vectors in `data/processed/embeddings/queries/` (one file per new batch), so eval reruns skip embedding. (Changed `embed_query()` accordingly; added `embed_queries()`.)
+- Live check: 10 tune questions, 5/10 have an evidence page in the top 5 (same as the A2.2 sanity check). The real numbers on all 50 tune questions are A2.5.
 
-**Phases 3–5 (2026-12-11), done by B while A was away. Nothing committed yet.**
+**A2.5 finished (2026-12-11): row 1 retrieval scores on the tune split (no LLM calls)**
+- Run: `python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only` (B's harness, A's `retrieve()`), then `python -m eval.make_table --split tune` and `python -m scripts.retrieval_failures`.
+- **Row 1 (dense only, fixed 800/100 chunks, whole corpus, no filters): Recall@5 0.380, MRR 0.288.** 22/50 questions have at least one evidence page in the top 5. Recall@5 = share of a question's evidence pages in the top 5, averaged (B's `eval/scoring.py`).
+- Files: `backend/eval/results/01_dense_fixed_tune_retrieval.json` (per question), `ablation_tune.md/.csv` (row 1 added), `01_dense_fixed_tune_retrieval_failures.md` (counts + 5 examples).
+- New: `backend/scripts/retrieval_failures.py` (+ `tests/test_retrieval_failures.py`) sorts every question into hit / partial / wrong page / wrong filing / wrong company and saves examples; reuse it for every row (A3.5).
+
+  | Outcome | Questions |
+  |---|---|
+  | hit (all evidence pages in top 5) | 16 |
+  | partial (some) | 6 |
+  | wrong page (right filing, wrong pages) | **24** |
+  | wrong filing (right company, e.g. wrong year/form) | 3 |
+  | wrong company | 1 |
+- What this says for Phase 3: the main problem is **ranking pages inside the right filing** (24/50), not finding the filing; the reranker (A3.3) and BM25 for exact line items and numbers (A3.1-A3.2) target that. Wrong filing/company (4/50, e.g. Pfizer 2021 10-K pages for a 2023 Q2 10-Q question; JPMorgan pages for a J&J question) is what metadata filters (A3.4) fix. Many "wrong page" evidence pages are tables, which A4.1 addresses.
+- `latency_ms` of the first question includes loading bge-m3 (~18 s); the rest are fast.
+
+**Phases 3–5 (2026-12-11), done by B while A was away. Committed in `332bc22`.**
 - Phase 3, retrieval (`backend/app/retrieval/`):
   - `bm25.py`: BM25 as a second named vector `bm25` (sparse, Qdrant `modifier=IDF`). Chunk weight = BM25 term-frequency part (k1 1.2, b 0.75); query = weight 1 per term, so Qdrant's dot product is the BM25 score. Tokens: lower-case letters/digits, small stop-word list, "FY2018" → "2018". `index.py` now writes both vectors; the collection was rebuilt (`build_index --recreate`, 17,584 points, ~150 s).
   - `search.py`: `retrieve()` reads `dense / bm25 / reranker / metadata_filter / contextual_prefix / top_k` plus optional `candidates` (50 per list) and `rerank_candidates` (30). Dense + BM25 are fused with RRF (k 60).
@@ -154,6 +190,7 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
   - `retrieve_many([sub_queries], cfg, filters=...)`: one search per sub-query, results interleaved, duplicates dropped (up to `top_k` each).
   - `rewrite.py`: `retrieve_retry(question, cfg, seen=[...])`: LLM rewrites the question into a search query (company, period, statement, line items), keeps the original question's filings, skips `seen`. Falls back to the question if the LLM fails.
 - Tests: `tests/test_search.py` (27), `tests/test_structure.py` (12), `tests/test_failures.py` (2). Full suite not re-run after Phase 5.
+- Merge (2026-12-12): A's A2.4 interface and B's Phase 3 search were written in parallel; `search.py` now has both. `retrieve(question, cfg, client=None, query_vector=None, *, filters=None, exclude=None)`, `retrieve_batch`, `retrieve_many`, `retrieval_config`. Every chunk has `score` + `rank`. `cfg` may be the whole config or the `retrieval:` section. Unknown keys, top_k < 1, or neither dense nor bm25 raise `ValueError`; the `NotImplementedError` checks are gone now that bm25 / reranker / metadata_filter / contextual_prefix are built, and `candidates` / `rerank_candidates` are known keys. Both test sets are kept in `tests/test_search.py`. Row 1 results: both runs gave the same pages and scores (Recall@5 0.380, MRR 0.288); A's file is kept.
 
 <!-- A: add notes and new tasks above this line in the right phase -->
 

@@ -1,6 +1,9 @@
 """Retrieval: question -> top-k chunks from Qdrant, best first (A2.4, A3.1-A3.4, A5.1).
 
-    retrieve(question, cfg) -> list[chunk]   # chunk = every payload field (doc_name, page, text, ...) + score
+The interface agreed in docs/TODO.md:
+
+    retrieve(question, cfg) -> list[chunk]       # chunk = every payload field (doc_name, page, text, ...) + score, rank
+    retrieve_batch([question, ...], cfg)         # eval: question vectors embedded together, cached on disk
 
 For the agent (A5.1):
 
@@ -13,7 +16,8 @@ when ``metadata_filter`` is off. Keys, all optional: ``doc_names`` (exact filing
 ``quarter`` (1-4), resolved like the question filters (latest year, nearest later filing).
 ``exclude`` skips chunks already used (for the self-check retry, see rewrite.py).
 
-``cfg`` is the ``retrieval:`` block of an eval config; each ablation row switches one key on:
+``cfg`` is either an eval config (keys under ``retrieval:``) or just that section; each ablation
+row switches one key on:
 
     chunking: fixed_800_100   which collection (chunks_{chunking}); section_800_100 = tables + sections (row 5)
     contextual_prefix: false  use the chunks that start with "[company | type | period | section]" (row 6)
@@ -25,21 +29,39 @@ when ``metadata_filter`` is off. Keys, all optional: ``doc_names`` (exact filing
     candidates: 50            per search list, before fusion / reranking
     rerank_candidates: 30
 
-A config with neither dense nor bm25 raises instead of silently running another pipeline.
+Unknown keys (typos), a config with neither dense nor bm25, or top_k < 1 raise instead of silently
+running another pipeline, so an ablation row can never report numbers for a component it did not run.
 """
 
 from functools import lru_cache
 from itertools import zip_longest
 
 import numpy as np
-from qdrant_client import models
+from qdrant_client import QdrantClient, models
 
 from app.retrieval import bm25, rerank
 from app.retrieval import filters as qfilters
-from app.retrieval.embed import load_model, normalize
+from app.retrieval.embed import embed_queries, load_model, normalize
 from app.retrieval.index import BM25, DENSE, collection_name, get_client, point_id
 
 RRF_K = 60
+DEFAULTS = {"chunking": "fixed_800_100", "top_k": 5, "dense": True, "bm25": False, "reranker": False,
+            "metadata_filter": False, "contextual_prefix": False, "candidates": 50, "rerank_candidates": 30}
+
+
+def retrieval_config(cfg: dict | None) -> dict:
+    """Defaults overlaid with ``cfg['retrieval']`` (or ``cfg`` itself if it is the section)."""
+    cfg = cfg or {}
+    section = cfg.get("retrieval", cfg) or {}
+    unknown = set(section) - set(DEFAULTS)
+    if unknown:
+        raise ValueError(f"unknown retrieval option(s): {sorted(unknown)}; known: {sorted(DEFAULTS)}")
+    out = DEFAULTS | section
+    if not (out["dense"] or out["bm25"]):
+        raise ValueError("retrieval needs dense or bm25 (or both)")
+    if int(out["top_k"]) < 1:
+        raise ValueError("retrieval.top_k must be at least 1")
+    return out
 
 
 @lru_cache(maxsize=1)
@@ -54,9 +76,9 @@ def _query_vector(question: str) -> tuple[float, ...]:
     return tuple(normalize(vec)[0].tolist())
 
 
-def _search(collection: str, using: str, query, limit: int, flt) -> list[dict]:
-    hits = _client().query_points(collection, query=query, using=using, limit=limit,
-                                  query_filter=flt, with_payload=True).points
+def _search(collection: str, using: str, query, limit: int, flt, client: QdrantClient | None = None) -> list[dict]:
+    hits = (client or _client()).query_points(collection, query=query, using=using, limit=limit,
+                                              query_filter=flt, with_payload=True).points
     return [{**h.payload, "score": h.score} for h in hits]
 
 
@@ -99,27 +121,32 @@ def retrieve_many(queries: list[str], cfg: dict | None = None, *, filters: dict 
     return out
 
 
-def retrieve(question: str, cfg: dict | None = None, *, filters: dict | None = None,
-             exclude: list[str] | None = None) -> list[dict]:
-    cfg = cfg or {}
-    use_dense, use_bm25 = cfg.get("dense", True), cfg.get("bm25", False)
-    if not (use_dense or use_bm25):
-        raise ValueError("retrieval needs dense or bm25 (or both)")
+def retrieve_batch(questions: list[str], cfg: dict | None = None, client: QdrantClient | None = None,
+                   query_cache=None) -> list[list[dict]]:
+    """``retrieve`` for many questions; question vectors are embedded together and cached on disk."""
+    retrieval_config(cfg)  # fail on a bad config before embedding anything
+    vecs = embed_queries(questions, query_cache)
+    return [retrieve(q, cfg, client, query_vector=v) for q, v in zip(questions, vecs)]
 
-    top_k = cfg.get("top_k", 5)
-    use_rerank = cfg.get("reranker", False)
-    several = use_rerank or (use_dense and use_bm25)
-    limit = cfg.get("candidates", 50) if several else top_k
-    collection = collection_name(cfg.get("chunking", "fixed_800_100") + ("_prefix" if cfg.get("contextual_prefix") else ""))
-    flt = build_filter(doc_names(question, cfg, filters), exclude)
+
+def retrieve(question: str, cfg: dict | None = None, client: QdrantClient | None = None,
+             query_vector=None, *, filters: dict | None = None, exclude: list[str] | None = None) -> list[dict]:
+    """Top ``top_k`` chunks for one question, best first, each with ``score`` and ``rank`` (1 = best)."""
+    rc = retrieval_config(cfg)
+    top_k = int(rc["top_k"])
+    several = rc["reranker"] or (rc["dense"] and rc["bm25"])
+    limit = int(rc["candidates"]) if several else top_k
+    collection = collection_name(rc["chunking"] + ("_prefix" if rc["contextual_prefix"] else ""))
+    flt = build_filter(doc_names(question, rc, filters), exclude)
 
     lists = []
-    if use_dense:
-        lists.append(_search(collection, DENSE, list(_query_vector(question)), limit, flt))
-    if use_bm25:
-        lists.append(_search(collection, BM25, bm25.query_vector(question), limit, flt))
+    if rc["dense"]:
+        vec = [float(x) for x in query_vector] if query_vector is not None else list(_query_vector(question))
+        lists.append(_search(collection, DENSE, vec, limit, flt, client))
+    if rc["bm25"]:
+        lists.append(_search(collection, BM25, bm25.query_vector(question), limit, flt, client))
     hits = lists[0] if len(lists) == 1 else rrf(lists)
 
-    if use_rerank:
-        return rerank.rerank(question, hits[: cfg.get("rerank_candidates", 30)], top_k)
-    return hits[:top_k]
+    if rc["reranker"]:
+        hits = rerank.rerank(question, hits[: int(rc["rerank_candidates"])], top_k)
+    return [c | {"rank": i} for i, c in enumerate(hits[:top_k], start=1)]
