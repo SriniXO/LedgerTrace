@@ -189,7 +189,7 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
   - `retrieve(question, cfg, filters={...}, exclude=[chunk_id])`: `filters` from the router (`doc_names`, or `company` + `years` + `quarter`) replaces the question filters; `exclude` skips chunks already used.
   - `retrieve_many([sub_queries], cfg, filters=...)`: one search per sub-query, results interleaved, duplicates dropped (up to `top_k` each).
   - `rewrite.py`: `retrieve_retry(question, cfg, seen=[...])`: LLM rewrites the question into a search query (company, period, statement, line items), keeps the original question's filings, skips `seen`. Falls back to the question if the LLM fails.
-- Tests: `tests/test_search.py` (27), `tests/test_structure.py` (12), `tests/test_failures.py` (2). Full suite not re-run after Phase 5.
+- Tests: `tests/test_search.py` (27), `tests/test_structure.py` (12), `tests/test_failures.py` (2). Full suite after the 2026-12-12 merge: 166 passed, 1 skipped.
 - Merge (2026-12-12): A's A2.4 interface and B's Phase 3 search were written in parallel; `search.py` now has both. `retrieve(question, cfg, client=None, query_vector=None, *, filters=None, exclude=None)`, `retrieve_batch`, `retrieve_many`, `retrieval_config`. Every chunk has `score` + `rank`. `cfg` may be the whole config or the `retrieval:` section. Unknown keys, top_k < 1, or neither dense nor bm25 raise `ValueError`; the `NotImplementedError` checks are gone now that bm25 / reranker / metadata_filter / contextual_prefix are built, and `candidates` / `rerank_candidates` are known keys. Both test sets are kept in `tests/test_search.py`. Row 1 results: both runs gave the same pages and scores (Recall@5 0.380, MRR 0.288); A's file is kept.
 
 <!-- A: add notes and new tasks above this line in the right phase -->
@@ -210,23 +210,23 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - [x] B2.3 Answer prompt: answer only from context, cite pages, say "cannot answer" otherwise
 - [x] B2.4 `eval/run_eval.py --config X --split tune|test`: accuracy, Recall@5, MRR, p95 latency, tokens
 - [x] B2.5 Numeric match within 1% + LLM judge for text answers
-- [ ] B2.6 `eval/configs/01_dense_fixed.yaml` → row 1 (with A2.4)
+- [ ] B2.6 `eval/configs/01_dense_fixed.yaml` → row 1 (with A2.4) (retrieval scores done in A2.5; answer-accuracy run pending)
 
 ### Phase 3: score the retrieval rows
-- [ ] B3.1 Configs 02–04 and answer-accuracy runs for rows 2–4 (tune split)
+- [ ] B3.1 Configs 02–04 and answer-accuracy runs for rows 2–4 (tune split) (configs done; row 2 retrieval scores done; rows 3–4 retrieval runs stopped at 10/50; accuracy runs pending)
 - [x] B3.2 Results → ablation table script (markdown + CSV)
 
 ### Phase 4: score the chunking rows
-- [ ] B4.1 Configs 05–06 and accuracy runs for rows 5–6
-- [ ] B4.2 Accuracy broken down by question type (numeric vs. text)
+- [ ] B4.1 Configs 05–06 and accuracy runs for rows 5–6 (configs done; runs wait on the row 5–6 indexes)
+- [ ] B4.2 Accuracy broken down by question type (numeric vs. text) (code done in `run_eval`; needs accuracy runs)
 
 ### Phase 5: LangGraph agent
-- [ ] B5.1 Router node: numeric / narrative / multi-part
-- [ ] B5.2 Split multi-part questions into sub-queries, run in parallel
-- [ ] B5.3 Python calculation tool (growth, ratios, margins)
-- [ ] B5.4 Self-check: every number in the answer must appear in a retrieved chunk; retry once, then abstain
-- [ ] B5.5 Track abstention rate → row 7
-- [ ] B5.6 RAGAS faithfulness
+- [x] B5.1 Router node: numeric / narrative / multi-part
+- [x] B5.2 Split multi-part questions into sub-queries, run in parallel
+- [x] B5.3 Python calculation tool (growth, ratios, margins)
+- [x] B5.4 Self-check: every number in the answer must appear in a retrieved chunk; retry once, then abstain
+- [ ] B5.5 Track abstention rate → row 7 (code done; row 7 run pending)
+- [ ] B5.6 RAGAS faithfulness (code done in `eval/faithfulness.py`; run pending)
 
 ### Phase 6: API and final run
 - [x] B6.1 FastAPI `/ask`: answer, citations with pages, latency
@@ -251,6 +251,16 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 
 - B6.1 `/ask` (2026-12-11): `POST /ask {"question", "agent": false, "config": null}` → answer, abstained, citations (`page` zero-based + `page_label`), numbered sources with text, route (agent), model, cached, latency. Default settings = config `04_hybrid_rerank_filter` (env `ASK_CONFIG` to change; reranker makes it ~40 s a question on CPU, `"config": "01_dense_fixed"` is fast). Errors: 400 unknown config, 422 bad question, 429/502/503 Groq, 503 Qdrant down. Tests in `tests/test_api.py`.
 - B5 agent + B4.2 + B5.6 code (2026-12-11): `app/agent/` (router, parallel sub-questions, calculator, self-check, one rewrite retry, abstain), `eval/faithfulness.py` (RAGAS definition, one LLM call, no ragas package), `run_eval` `agent: true` / `--faithfulness` / accuracy by question type and answer kind, `07_agent.yaml`. `langgraph` added to `environment.yml`. Live runs not done yet (Groq free tier ≈ one 50-question row a day).
+
+**2026-12-12: commit, merge with A, first live `/ask` checks**
+- Phases 3–5 committed (`332bc22`), then merged with A's A2.4/A2.5 commits (`35a1496`); see the merge note at the end of the A notes. Full suite after the merge: **166 passed, 1 skipped** (agent tests included).
+- **Env:** the code runs in the conda env `rbac`. The env `ledgertrace` (the name in `environment.yml` / CLAUDE.md) is missing `qdrant-client` and `langgraph`: run `conda env update -f backend/environment.yml` before using it.
+- `/ask` live checks (config `04_hybrid_rerank_filter`, tune questions only):
+  - PepsiCo 8-K credit agreement (`financebench_id_00705`): **correct**, $400M increase, cites `PEPSICO_2023_8K_dated-2023-05-30` p1 (five-year agreement, not the 364-day one).
+  - Costco FY2021 total assets (`financebench_id_04209`, gold $59,268M, p37): **abstained**. Right filing (filter works), but the balance sheet page is not in the top 5 (got p40, 35, 46, 36, 18): fixed chunks of a scrambled table lose to prose. A good before/after example for row 5 (table chunks).
+  - gpt-oss writes citations as `【n】`, not `[n]`; the parser already maps them (citations come back filled). The frontend must handle both.
+  - Latency ~45 s a question on CPU (reranker); a repeated question returns from the LLM cache in ~35 ms.
+- Next: install `langgraph` in the shared env; try the Costco question with `"agent": true`; rows 3–4 retrieval runs one at a time; row 5–6 indexes (Kaggle).
 
 <!-- B: add notes and new tasks above this line in the right phase -->
 
