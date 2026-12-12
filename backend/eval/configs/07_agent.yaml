@@ -1,0 +1,18 @@
+# Ablation row 7: the LangGraph agent (router, sub-questions, Python calculator, numeric self-check,
+# one retry with a rewritten query, abstention) on top of the retrieval below.
+# For now row 4's retrieval (fixed chunks): once the row 6 index exists, set chunking: section_800_100
+# and contextual_prefix: true so row 7 builds on row 6.
+retriever: real
+retrieval:                         # passed to retrieve() as cfg; keys owned by A
+  chunking: fixed_800_100
+  dense: true
+  bm25: true
+  reranker: true
+  metadata_filter: true
+  contextual_prefix: false
+  top_k: 5
+llm:
+  model: openai/gpt-oss-20b        # pinned Groq model ID (Groq retires models: check the console)
+  judge_model: openai/gpt-oss-20b
+  max_tokens: 2048
+agent: true

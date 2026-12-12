@@ -3,6 +3,7 @@
     python -m eval.make_table --split tune
 
 Writes eval/results/ablation_{split}.md and .csv, one row per config, sorted by config name.
+The markdown also has accuracy by question type and by answer kind (numeric vs text gold, B4.2).
 A full run supplies every metric; a --retrieval-only run fills Recall@5 and MRR if there is no full run.
 Smoke runs made with --limit are skipped.
 """
@@ -17,8 +18,9 @@ from pathlib import Path
 
 from eval.run_eval import RESULTS_DIR
 
-COLUMNS = ["config", "n", "accuracy", "abstention_rate", "recall_at_5", "mrr", "p95_latency_ms",
+COLUMNS = ["config", "n", "accuracy", "abstention_rate", "recall_at_5", "mrr", "faithfulness", "p95_latency_ms",
            "input_tokens", "output_tokens"]
+BREAKDOWNS = ["by_question_type", "by_answer_kind"]
 
 
 def collect(results_dir: Path, split: str) -> list[dict]:
@@ -34,13 +36,32 @@ def collect(results_dir: Path, split: str) -> list[dict]:
     return [rows[name] for name in sorted(rows)]
 
 
-def to_markdown(rows: list[dict]) -> str:
-    def cell(v):
-        return "" if v is None else f"{v:.3f}" if isinstance(v, float) and v <= 1 else str(v)
+def _cell(v):
+    return "" if v is None else f"{v:.3f}" if isinstance(v, float) and v <= 1 else str(v)
 
-    lines = ["| " + " | ".join(COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
-    lines += ["| " + " | ".join(cell(r.get(c)) for c in COLUMNS) + " |" for r in rows]
+
+def _table(columns: list[str], rows: list[list]) -> list[str]:
+    return ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)] + \
+        ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows]
+
+
+def to_markdown(rows: list[dict]) -> str:
+    lines = _table(COLUMNS, [[r.get(c) for c in COLUMNS] for r in rows])
+    groups = sorted({g for r in rows for b in BREAKDOWNS for g in r.get(b, {})})
+    with_breakdown = [r for r in rows if any(r.get(b) for b in BREAKDOWNS)]
+    if groups and with_breakdown:
+        lines += ["", "Accuracy by question type and answer kind (n in brackets):", ""]
+        lines += _table(["config", *groups], [
+            [r["config"], *[_by(r, g) for g in groups]] for r in with_breakdown])
     return "\n".join(lines) + "\n"
+
+
+def _by(row: dict, group: str) -> str:
+    for b in BREAKDOWNS:
+        cell = row.get(b, {}).get(group)
+        if cell:
+            return f"{_cell(cell['accuracy'])} ({cell['n']})"
+    return ""
 
 
 def main(argv: list[str] | None = None) -> int:

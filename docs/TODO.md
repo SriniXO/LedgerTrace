@@ -58,29 +58,29 @@ Task IDs: `A2.3` = person A, phase 2, task 3. Use them in commit messages and PR
 - [x] A2.1 Fixed-size chunking: ~800 tokens, 100 overlap, sized with the bge-m3 tokenizer (`ingest/chunk.py`)
 - [x] A2.2 bge-m3 embeddings with on-disk cache, normalized (`retrieval/embed.py`)
 - [x] A2.3 Qdrant collection (cosine, 1,024-dim) + indexing script with chunk metadata (`retrieval/index.py`, `scripts/build_index.py`)
-- [ ] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
-- [ ] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
+- [x] A2.4 `retrieve()` dense-only, top 5 (`retrieval/search.py`)
+- [x] A2.5 Retrieval-only metrics on the tune split: page Recall@5 and MRR (no LLM calls)
 
 ### Phase 3: hybrid search and reranking
-- [ ] A3.1 BM25 sparse vectors in Qdrant
-- [ ] A3.2 RRF fusion of dense + BM25 → row 2 retrieval scores
-- [ ] A3.3 bge-reranker-v2-m3 over top 30–50 → keep 5 → row 3 retrieval scores
-- [ ] A3.4 Metadata filters: company + period from the question → row 4 retrieval scores
-- [ ] A3.5 Save 5 retrieval failures per row (wrong page / wrong year)
+- [x] A3.1 BM25 sparse vectors in Qdrant
+- [x] A3.2 RRF fusion of dense + BM25 → row 2 retrieval scores
+- [ ] A3.3 bge-reranker-v2-m3 over top 30–50 → keep 5 → row 3 retrieval scores (code done; score run pending)
+- [ ] A3.4 Metadata filters: company + period from the question → row 4 retrieval scores (code done; score run pending)
+- [x] A3.5 Save 5 retrieval failures per row (wrong page / wrong year)
 
 ### Phase 4: table-aware chunking
-- [ ] A4.1 Docling table extraction; keep tables whole with headers on every table chunk
-- [ ] A4.2 Section chunking (Item 1A, 7, 8) instead of fixed size → row 5
-- [ ] A4.3 Contextual prefixes `[3M | 10-K | FY2018 | Item 8 | ...]` → row 6
-- [ ] A4.4 Re-check the 8 weak table evidence pages (CORNING, CVSHEALTH, BESTBUY, BLOCK)
+- [ ] A4.1 Docling table extraction; keep tables whole with headers on every table chunk (code done with PyMuPDF; extraction 53/84 filings)
+- [ ] A4.2 Section chunking (Item 1A, 7, 8) instead of fixed size → row 5 (code done; chunk file + Kaggle embedding pending)
+- [ ] A4.3 Contextual prefixes `[3M | 10-K | FY2018 | Item 8 | ...]` → row 6 (code done; chunk file + Kaggle embedding pending)
+- [ ] A4.4 Re-check the 8 weak table evidence pages (CORNING, CVSHEALTH, BESTBUY, BLOCK) (script written; needs full extraction)
 
 ### Phase 5: support the agent
-- [ ] A5.1 `retrieve()` accepts sub-queries and filters from B's router
-- [ ] A5.2 Query-rewrite retrieval path for the self-check retry
+- [x] A5.1 `retrieve()` accepts sub-queries and filters from B's router
+- [x] A5.2 Query-rewrite retrieval path for the self-check retry
 
 ### Phase 6: frontend and packaging
-- [ ] A6.1 React + Tailwind Ask page: question → answer with page citations
-- [ ] A6.2 Eval Results page: ablation table from `eval/results/`
+- [ ] A6.1 (postponed) React + Tailwind Ask page: question → answer with page citations
+- [ ] A6.2 (postponed) Eval Results page: ablation table from `eval/results/`
 - [ ] A6.3 Index build documented and reproducible in one command
 
 ### A notes
@@ -128,6 +128,33 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
   - `docker-compose.yml`: the Qdrant volume is now `${QDRANT_STORAGE_DIR:-./qdrant_storage}:/qdrant/storage`. Default unchanged (`./qdrant_storage`); set `QDRANT_STORAGE_DIR` in your own `.env` to keep the database elsewhere (mine is on D:, outside OneDrive, which should not sync a live database).
   - `backend/environment.yml`: added `qdrant-client>=1.13,<1.14` (matches the v1.13.4 server). Run `conda env update -f backend/environment.yml`.
 
+**A2.4 + A2.5 finished (2026-12-11), done by B while A was away**
+- Code: `backend/app/retrieval/search.py` (`retrieve(question, cfg)`), `backend/tests/test_search.py` (in-memory Qdrant). `eval/retrievers.py` now imports it for `retriever: real`.
+- Dense only: question embedded with the same bge-m3 settings (kept in memory, not written to the shared shard folder), Qdrant `query_points` on `chunks_{chunking}`, returns every payload field + `score`, best first. Options not built yet (`bm25`, `reranker`, `metadata_filter`, `contextual_prefix`) raise instead of silently running as dense.
+- A2.5, tune split, `python -m eval.run_eval --config 01_dense_fixed --split tune --retrieval-only`: **Recall@5 0.38, MRR 0.288** (`eval/results/01_dense_fixed_tune_retrieval.json`).
+- Of the 250 retrieved chunks: 134 from the right filing, 88 right company but wrong filing (other year/quarter), 28 wrong company. So metadata filters (A3.4) should help most.
+
+**Phases 3–5 (2026-12-11), done by B while A was away. Nothing committed yet.**
+- Phase 3, retrieval (`backend/app/retrieval/`):
+  - `bm25.py`: BM25 as a second named vector `bm25` (sparse, Qdrant `modifier=IDF`). Chunk weight = BM25 term-frequency part (k1 1.2, b 0.75); query = weight 1 per term, so Qdrant's dot product is the BM25 score. Tokens: lower-case letters/digits, small stop-word list, "FY2018" → "2018". `index.py` now writes both vectors; the collection was rebuilt (`build_index --recreate`, 17,584 points, ~150 s).
+  - `search.py`: `retrieve()` reads `dense / bm25 / reranker / metadata_filter / contextual_prefix / top_k` plus optional `candidates` (50 per list) and `rerank_candidates` (30). Dense + BM25 are fused with RRF (k 60).
+  - `rerank.py`: bge-reranker-v2-m3 (pinned revision `953dc6f6…`) through sentence-transformers `CrossEncoder`, max 1,024 tokens, scores cached in `.cache/rerank/`. Not through LangChain: its `HuggingFaceCrossEncoder` lives in `langchain-community`, which is being retired; it wraps the same class. ~40–50 s a question on CPU.
+  - `filters.py`: company (names + short forms: JnJ, AMEX, JPM, ...) and period (latest year mentioned; nearest later filing if none that year; quarter / H1 narrows) from the question text only → Qdrant `doc_name` filter.
+  - `eval/failures.py` (A3.5): `python -m eval.failures --split tune` writes `eval/results/failures_{config}_tune.md` (counts per label + 5 examples).
+- Tune-split retrieval scores (Recall@5 / MRR): row 1 dense **0.38 / 0.288**; row 2 hybrid **0.32 / 0.245**; BM25 alone 0.14; dense + filter **0.48 / 0.353** (quick check); hybrid + filter 0.34. BM25 is weak because FinanceBench questions are long and carry format instructions. Rows 3–4 were stopped by low memory after 10 of 50 questions (reranker cache keeps them); run them alone: `python -m eval.run_eval --config 04_hybrid_rerank_filter --split tune --retrieval-only` (and `03_...`).
+- Row 1 failures (28 misses): 15 right filing wrong page, 10 right company wrong filing, 3 wrong company.
+- Phase 4, chunking (`backend/app/ingest/`):
+  - `tables.py` + `scripts/extract_tables.py` (A4.1): **PyMuPDF `find_tables()` instead of Docling**: ~0.3 s a page, no new packages (Docling: 53 packages, ~3–7 h on CPU for 12,013 pages). Output `data/processed/tables/{doc}.jsonl` (resumable). Cells cleaned ("$" dropped, "%" and ")" glued on). Stopped by low memory at 53/84 filings; rerun with `--workers 2`.
+  - `sections.py` (A4.2): "Item 7. ..." heading lines (capitalised title, < 150 chars; 3+ headings on a page = table of contents, ignored); section carried across pages.
+  - `chunk.py`: `ChunkConfig(kind="section", prefix=...)`. Still page-bounded; cut at headings; each table its own `chunk_type="table"` chunk (caption + header + rows, split by rows with caption and header repeated); text pieces < 20 tokens dropped when the page has other chunks. Plain pages give exactly the fixed chunks, so their vectors are reused. `prefix=True` (A4.3): `[company | type | period | section]` on every chunk.
+  - Chunk files: `python -m scripts.chunk_docs --kind section` (row 5) and `--kind section --prefix` (row 6) → embed on Kaggle with the notebook → `build_index --chunks section_800_100` / `section_800_100_prefix`. Configs `05_section_chunks.yaml` and `06_contextual_prefix.yaml` added.
+  - `scripts/check_table_pages.py` (A4.4): compares weak evidence pages' coverage in page text vs extracted tables.
+- Phase 5, agent support (A5.1–A5.2):
+  - `retrieve(question, cfg, filters={...}, exclude=[chunk_id])`: `filters` from the router (`doc_names`, or `company` + `years` + `quarter`) replaces the question filters; `exclude` skips chunks already used.
+  - `retrieve_many([sub_queries], cfg, filters=...)`: one search per sub-query, results interleaved, duplicates dropped (up to `top_k` each).
+  - `rewrite.py`: `retrieve_retry(question, cfg, seen=[...])`: LLM rewrites the question into a search query (company, period, statement, line items), keeps the original question's filings, skips `seen`. Falls back to the question if the LLM fails.
+- Tests: `tests/test_search.py` (27), `tests/test_structure.py` (12), `tests/test_failures.py` (2). Full suite not re-run after Phase 5.
+
 <!-- A: add notes and new tasks above this line in the right phase -->
 
 ---
@@ -165,7 +192,7 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 - [ ] B5.6 RAGAS faithfulness
 
 ### Phase 6: API and final run
-- [ ] B6.1 FastAPI `/ask`: answer, citations with pages, latency
+- [x] B6.1 FastAPI `/ask`: answer, citations with pages, latency
 - [ ] B6.2 Add the API service to `docker-compose.yml`
 - [ ] B6.3 Final run of all 7 configs on the 100 held-out questions (split with A if rate limits bite)
 
@@ -181,6 +208,12 @@ Nothing was removed or changed for the week-1 packages. Optional, in your own `.
 **Phase 3 (2026-12-11)**
 - B3.2 done: `python -m eval.make_table --split tune` → `eval/results/ablation_tune.md` + `.csv` (one row per config; full runs win over `--retrieval-only` runs; `--limit` smoke runs skipped).
 - B3.1 configs ready: `02_hybrid_fixed` (bm25), `03_hybrid_rerank` (+ reranker), `04_hybrid_rerank_filter` (+ metadata_filter). Only the flags from the Interfaces list are set; A adds any extra keys (RRF k, rerank candidates). Runs wait on A3.1–A3.4.
+
+- B4.1 configs ready (2026-12-11): `05_section_chunks` (row 4 over `section_800_100`) and `06_contextual_prefix` (+ `contextual_prefix: true`). Runs wait on the row 5–6 indexes (Kaggle embedding).
+- Next for B: agent (B5.x) on top of `retrieve_many` / `filters=` / `retrieve_retry`, then `/ask` (B6.1). Frontend postponed.
+
+- B6.1 `/ask` (2026-12-11): `POST /ask {"question", "agent": false, "config": null}` → answer, abstained, citations (`page` zero-based + `page_label`), numbered sources with text, route (agent), model, cached, latency. Default settings = config `04_hybrid_rerank_filter` (env `ASK_CONFIG` to change; reranker makes it ~40 s a question on CPU, `"config": "01_dense_fixed"` is fast). Errors: 400 unknown config, 422 bad question, 429/502/503 Groq, 503 Qdrant down. Tests in `tests/test_api.py`.
+- B5 agent + B4.2 + B5.6 code (2026-12-11): `app/agent/` (router, parallel sub-questions, calculator, self-check, one rewrite retry, abstain), `eval/faithfulness.py` (RAGAS definition, one LLM call, no ragas package), `run_eval` `agent: true` / `--faithfulness` / accuracy by question type and answer kind, `07_agent.yaml`. `langgraph` added to `environment.yml`. Live runs not done yet (Groq free tier ≈ one 50-question row a day).
 
 <!-- B: add notes and new tasks above this line in the right phase -->
 

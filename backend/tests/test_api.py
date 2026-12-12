@@ -46,3 +46,79 @@ def test_llm_test_without_key_is_503(client, monkeypatch):
 
 def test_llm_test_is_get_only(client):
     assert client.post("/llm/test").status_code == 405
+
+
+# --- POST /ask (B6.1): retrieval, answer and agent replaced with fakes ---
+
+from app.agent import AgentAnswer  # noqa: E402
+from app.llm.answer import Answer  # noqa: E402
+
+CHUNKS = [{"chunk_id": "3M_2018_10K::x::1", "doc_name": "3M_2018_10K", "page": 59, "section": "Item 8. Financial",
+           "chunk_type": "table", "score": 0.9, "text": "Purchases of PP&E | (1,577)"}]
+
+
+@pytest.fixture
+def fake_pipeline(monkeypatch):
+    seen = {}
+
+    def fake_retrieve(question, cfg):
+        seen["retrieval_cfg"] = cfg
+        return CHUNKS
+
+    def fake_answer(question, chunks, **kw):
+        return Answer(text="$1,577 million [1].", abstained=False, citations=[{"doc_name": "3M_2018_10K", "page": 59}],
+                      model="m", cached=True)
+
+    monkeypatch.setattr(main, "retrieve", fake_retrieve)
+    monkeypatch.setattr(main, "answer", fake_answer)
+    return seen
+
+
+def test_ask_returns_answer_citations_and_sources(client, fake_pipeline):
+    r = client.post("/ask", json={"question": "What was 3M's FY2018 capex?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answer"] == "$1,577 million [1]." and body["abstained"] is False
+    assert body["citations"] == [{"doc_name": "3M_2018_10K", "page": 59, "page_label": 60}]
+    assert body["sources"][0]["n"] == 1 and body["sources"][0]["text"].startswith("Purchases")
+    assert body["config"] == main.ASK_CONFIG and body["agent"] is False and body["route"] is None
+    assert fake_pipeline["retrieval_cfg"]["reranker"] is True  # default config is row 4
+
+
+def test_ask_with_agent(client, monkeypatch):
+    def fake_agent(question, cfg):
+        return AgentAnswer(text="Cannot answer.", abstained=True, chunks=CHUNKS, kind="numeric")
+
+    monkeypatch.setattr(main, "run_agent", fake_agent)
+    body = client.post("/ask", json={"question": "What was 3M's FY2018 capex?", "agent": True}).json()
+    assert body["abstained"] is True and body["route"] == "numeric" and body["citations"] == []
+
+
+def test_ask_picks_another_config(client, fake_pipeline):
+    r = client.post("/ask", json={"question": "What was 3M's FY2018 capex?", "config": "01_dense_fixed"})
+    assert r.status_code == 200 and fake_pipeline["retrieval_cfg"]["bm25"] is False
+
+
+@pytest.mark.parametrize("cfg", ["nope", "../../.env", "00_gold_stub"])
+def test_ask_rejects_bad_configs(client, fake_pipeline, cfg):
+    assert client.post("/ask", json={"question": "What was capex?", "config": cfg}).status_code == 400
+
+
+@pytest.mark.parametrize("payload", [{}, {"question": ""}, {"question": "x" * 1001}])
+def test_ask_validates_question(client, payload):
+    assert client.post("/ask", json=payload).status_code == 422
+
+
+def test_ask_when_qdrant_is_down_is_503(client, monkeypatch):
+    from qdrant_client.http.exceptions import ResponseHandlingException
+
+    def down(*a, **k):
+        raise ResponseHandlingException(ConnectionError("refused"))
+
+    monkeypatch.setattr(main, "retrieve", down)
+    r = client.post("/ask", json={"question": "What was 3M's FY2018 capex?"})
+    assert r.status_code == 503 and "Qdrant" in r.json()["detail"]
+
+
+def test_ask_is_post_only(client):
+    assert client.get("/ask").status_code == 405

@@ -1,0 +1,16 @@
+# Ablation row 6: row 5 with a contextual prefix on every chunk: [company | type | period | section].
+# Needs A4.3 + the section_800_100_prefix index.
+retriever: real
+retrieval:                         # passed to retrieve() as cfg; keys owned by A
+  chunking: section_800_100
+  dense: true
+  bm25: true
+  reranker: true
+  metadata_filter: true
+  contextual_prefix: true
+  top_k: 5
+llm:
+  model: openai/gpt-oss-20b        # pinned Groq model ID (Groq retires models: check the console)
+  judge_model: openai/gpt-oss-20b
+  max_tokens: 2048
+agent: false

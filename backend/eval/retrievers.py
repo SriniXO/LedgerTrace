@@ -4,7 +4,7 @@
 
 - ``gold``: stand-in that returns the question's FinanceBench evidence pages (perfect retrieval).
   Lets the answer prompt and scoring be built and tested before real retrieval exists.
-- ``real``: A's ``app.retrieval.retrieve`` (A2.4 onwards).
+- ``real``: ``app.retrieval.search.retrieve`` (Qdrant; A2.4 onwards).
 """
 
 from __future__ import annotations
@@ -63,9 +63,7 @@ def get_retriever(name: str) -> Retriever:
     if name == "gold":
         return gold_retrieve
     if name == "real":
-        try:
-            from app.retrieval import retrieve
-        except ImportError as exc:
-            raise SystemExit("retriever 'real' needs app.retrieval.retrieve (A2.4), which does not exist yet") from exc
+        from app.retrieval.search import retrieve
+
         return retrieve
     raise SystemExit(f"unknown retriever {name!r}: use 'gold' or 'real'")

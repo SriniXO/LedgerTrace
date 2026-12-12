@@ -1,0 +1,16 @@
+# Ablation row 5: row 4 over section chunks: tables kept whole (header on every piece), chunks cut at
+# section headings and tagged with their section. Needs A4.1-A4.2 + the section_800_100 index.
+retriever: real
+retrieval:                         # passed to retrieve() as cfg; keys owned by A
+  chunking: section_800_100
+  dense: true
+  bm25: true
+  reranker: true
+  metadata_filter: true
+  contextual_prefix: false
+  top_k: 5
+llm:
+  model: openai/gpt-oss-20b        # pinned Groq model ID (Groq retires models: check the console)
+  judge_model: openai/gpt-oss-20b
+  max_tokens: 2048
+agent: false
