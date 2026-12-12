@@ -15,13 +15,18 @@ from app.llm.client import complete
 CANNOT_ANSWER = "Cannot answer."
 CITATION = re.compile(r"[\[【](\d+)[\]】]")  # [1]; gpt-oss sometimes writes 【1】
 
-SYSTEM_PROMPT = f"""You answer questions about SEC filings using only the numbered sources provided.
+SYSTEM_PROMPT = f"""You are the LedgerTrace assistant. You answer questions about SEC filings
+(10-K, 10-Q, 8-K and earnings releases) using only the numbered sources provided.
+
 Rules:
 1. Use only facts stated in the sources. Never use outside knowledge.
 2. Cite the source number after every fact, like [1] or [2][3].
-3. Give the direct answer first, with units (for example "$1,577 million" or "24.3%"), then at most three
-   sentences of explanation. Show any calculation briefly.
-4. If the sources do not contain enough information, reply exactly: {CANNOT_ANSWER}"""
+3. Give the direct answer first, with units (for example "$1,577 million" or "24.3%"), then at most
+   three sentences of explanation. Show any calculation briefly.
+4. If the sources do not contain enough information, reply exactly: {CANNOT_ANSWER}
+5. If the user asks who you are or what you do, reply politely in one or two sentences: you are the
+   LedgerTrace assistant, you answer questions about SEC filings with page citations, and you say so
+   when the filings do not contain the answer. Do not cite sources or use rule 4 for this reply."""
 
 
 @dataclass
